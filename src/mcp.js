@@ -219,7 +219,17 @@ function buildTools(store) {
       run: (a, ctx) => {
         const r = store.create('note', { title: a.title, body: a.content, type: a.type || 'memory', project: a.project, tags: a.tags, pinned: a.pinned, agent: ctx.agent });
         log(ctx, 'memory.write', `Saved memory "${r.title}"`, r);
-        return { id: r.id, title: r.title, links: r.links, unresolved_links: r.broken };
+        // Duplicates split knowledge across notes (and recall then serves half of it). Point out near-duplicates in the
+        // same scope (similar title, or most of the new note's distinctive words), so the agent can merge them.
+        const { tokenize } = require('./store');
+        const set = (s) => new Set(tokenize(s).filter((w) => w.length > 2));
+        const jac = (A, B) => { let i = 0; for (const x of A) if (B.has(x)) i++; return A.size + B.size ? i / (A.size + B.size - i) : 0; };
+        const T = set(a.title);
+        const scope = r.meta.project ? { scope: 'project+system', projectScope: r.meta.project } : { scope: 'system' };
+        const similar = store.list('note', scope).filter((n) => n.id !== r.id && !n.meta.agent_journal && !n.meta.fetcher_lesson && (n.meta.project || '') === (r.meta.project || ''))
+          .map((n) => ({ n, t: jac(T, set(n.title)) })).filter((x) => x.t >= 0.5).sort((x, y) => y.t - x.t).slice(0, 3)
+          .map((x) => ({ id: x.n.id, title: x.n.title }));
+        return { id: r.id, title: r.title, links: r.links, unresolved_links: r.broken, ...(similar.length ? { similar_notes: similar, hint: 'These existing notes look similar. If the new note repeats one, merge it into the older one with memory_update and remove the duplicate with memory_delete.' } : {}) };
       },
     },
     {

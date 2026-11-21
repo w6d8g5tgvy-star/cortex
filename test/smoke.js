@@ -175,6 +175,13 @@ const tool = async (c, name, args) => {
       assert.strictEqual(get.run({ id: shortNote.id }, {}).body, 'Just a short note.');
       fs.rmSync(lv, { recursive: true, force: true });
       ok('memory_get returns long notes as outline + start, or just the sections a query asks for; short notes whole');
+      const lsDup = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-dup-')));
+      const mw = require('../src/mcp').createMcp(lsDup).tools.find((t) => t.name === 'memory_write');
+      mw.run({ title: 'How to run and test', content: 'npm test' }, { agent: 'a' });
+      assert.ok((mw.run({ title: 'How to run and test the app', content: 'npm test again' }, { agent: 'b' }).similar_notes || []).some((n) => n.title === 'How to run and test'));
+      assert.ok(!mw.run({ title: 'Deploy checklist', content: 'steps' }, { agent: 'b' }).similar_notes);
+      fs.rmSync(lsDup.vault, { recursive: true, force: true });
+      ok('memory_write points out near-duplicate notes so agents can merge them');
     }
   }
   srv.kill();
