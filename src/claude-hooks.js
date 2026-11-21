@@ -210,9 +210,12 @@ function recall(vault, project, prompt, seen = {}) {
   const store = loadStore(vault);
   project = project || mentionedProject(store, prompt);
   const f = project ? { scope: 'project+system', projectScope: project } : { scope: 'system' };
-  const hits = store.search(prompt, { kind: 'note', limit: 6, minMatch: 1, ...f })
-    .filter((h) => !h.rec.meta.agent_journal && h.score >= 6 && seen[h.rec.id] !== String(h.rec.meta.updated || ''))
-    .slice(0, 4);
+  let hits = store.search(prompt, { kind: 'note', limit: 6, minMatch: 1, ...f })
+    .filter((h) => !h.rec.meta.agent_journal && h.score >= 6 && seen[h.rec.id] !== String(h.rec.meta.updated || ''));
+  // Only notes close to the best match: this text is added to every prompt. Tuned on experiments/train-ai/recall-eval.js:
+  // 0.75 keeps 10/12 right answers while cutting average hits 4.08 → 2.75 and noise on chatter prompts 20 → 14.
+  if (hits.length) hits = hits.filter((h) => h.score >= hits[0].score * 0.75);
+  hits = hits.slice(0, 4);
   let picks = [];
   try { picks = require('./lesson-select').select(store, { project, text: prompt, max: 3, minScore: 2 }).filter((p) => !seen['lesson:' + p.lesson + ':' + p.name]); } catch { picks = []; }
   if (!hits.length && !picks.length) return { text: '', ids: {} };
