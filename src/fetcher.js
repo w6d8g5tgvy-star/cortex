@@ -155,7 +155,19 @@ function relevance(textIn, vocab) {
   return Math.min(1, vs.filter((v) => hasTerm(low, v)).length / Math.min(vs.length, 8));
 }
 
-/** Rank before spending anything: relevance to the research vocabulary, agreement across searches, views, length, age. */
+// Fetcher researches techniques for agents, so player/consumer content ranks lower and maker content higher.
+// (Train AI round 0: with only 2 videos to review, "How To Install Fabric Mods (Easy Guide)" and "TOP 20 Mods"
+// beat "Fabric Modding Tutorial: Update 26.1 → 26.2", and the run found nothing worth teaching.)
+const CONSUMER = /\b(how to (install|download|get|play|fix)|install(ing)? (\w+ ){0,3}(mods?|shaders?|packs?)|top \d+|\d+\+? best|best (\w+ ){0,3}(mods|games|settings for fps)|easy guide|fast (&|and) easy|tier list|reacts?|reaction|unboxing|gameplay|let'?s play|walkthrough|speedrun|funny|meme|#shorts)\b/i;
+const MAKER = /(\b(tutorial|for developers|developer|devlog|explained|deep dive|under the hood|update to|updating|port(ing)?|migrat\w*|scripting|script|coding|programming|best practices?|architecture|how (\w+ ){0,3}works|course|lesson|guide to (making|building|writing)|modding|mod development|source code)\b|(?<![-\w])(api|code)(?![-\w]))/i;
+function contentType(title) {
+  const t = String(title || '');
+  if (CONSUMER.test(t)) return -1; // a player-facing title stays player content even if it says "tutorial"
+  return MAKER.test(t) ? 1 : 0;
+}
+
+/** Rank before spending anything: relevance to the research vocabulary, agreement across searches, views, length, age,
+ *  and whether the title is maker content (tutorials, porting, APIs) rather than player content (install guides, top 10s). */
 function rankCandidates(list, vocab) {
   const seen = new Set();
   const maxF = Math.max(0.0001, ...list.map((v) => v.fusion || 0));
@@ -166,7 +178,8 @@ function rankCandidates(list, vocab) {
     const d = v.duration || 0;
     const dur = !d ? 0.5 : d < 120 ? 0.1 : d <= 2700 ? 1 : d <= 5400 ? 0.6 : 0.3; // shorts and 2-hour streams rarely teach a technique well
     const age = v.ageDays == null ? 0.6 : v.ageDays < 365 ? 1 : v.ageDays < 1095 ? 0.7 : 0.4;
-    return { ...v, rank: Math.round(100 * (0.4 * rel + 0.15 * fusion + 0.15 * views + 0.15 * dur + 0.15 * age)) };
+    const kind = contentType(v.title);
+    return { ...v, kind: kind > 0 ? 'maker' : kind < 0 ? 'consumer' : undefined, rank: Math.max(0, Math.round(100 * (0.4 * rel + 0.15 * fusion + 0.15 * views + 0.15 * dur + 0.15 * age) + 12 * kind)) };
   }).sort((a, b) => b.rank - a.rank);
 }
 

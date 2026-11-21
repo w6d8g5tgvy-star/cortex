@@ -57,6 +57,15 @@ const waitDone = async (f, id) => { for (let i = 0; i < 200; i++) { const j = f.
   assert.equal(ranked.filter((v) => v.id === 'good1').length, 1, 'duplicates removed');
   assert.ok(ranked.findIndex((v) => v.id === 'short') > ranked.findIndex((v) => v.id === 'good1'), 'a 40-second short ranks below a real tutorial');
   ok('several search angles per topic; results de-duplicated and ranked (relevance, views, length, age)');
+  // maker content beats player content (round-0 Train AI titles)
+  const mc = F.rankCandidates([
+    { id: 'i1', title: 'How To Install Fabric Mods In Minecraft 26.2 (Easy Guide 2026)', views: 200000, duration: 300 },
+    { id: 't20', title: 'TOP 20+ Minecraft Mods for 26.2 & Older (NeoForge/Fabric)', views: 500000, duration: 900 },
+    { id: 'tut', title: 'Fabric Modding Tutorial - Minecraft 26.1: Update to 26.2 | #30', views: 8000, duration: 1300 },
+  ], ['minecraft 26.2', 'fabric', 'modding', 'api']);
+  assert.equal(mc[0].id, 'tut', JSON.stringify(mc.map((v) => [v.id, v.rank])));
+  assert.equal(mc.find((v) => v.id === 'i1').kind, 'consumer');
+  ok('tutorials and porting guides rank above install guides and top-10 lists (maker vs. player content)');
 
   const html = '<script>var ytInitialData = ' + JSON.stringify({ contents: { a: [{ videoRenderer: { videoId: 'abcdefghijk', title: { runs: [{ text: 'Agent tips' }] }, ownerText: { runs: [{ text: 'Chan' }] }, lengthText: { simpleText: '12:34' }, viewCountText: { simpleText: '1.2M views' }, publishedTimeText: { simpleText: '2 years ago' } } }] } }) + ';</script>';
   const parsed = F.parseSearchPage(html);
