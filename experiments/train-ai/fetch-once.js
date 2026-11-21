@@ -28,7 +28,8 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ?
   }
   const out = {
     status: j.status, step: j.step, seconds: Math.round((Date.now() - t0) / 1000), cost: j.usage && j.usage.cost,
-    videos: (j.videos || []).map((v) => ({ title: v.title, rank: v.rank, kind: v.kind, score: v.score, verdict: v.verdict })),
+    videos: (j.videos || []).map((v) => ({ title: v.title, rank: v.rank, kind: v.kind, score: v.score, verdict: v.verdict, second_look: v.second_look, skim: v.skim, transcript_chars: v.pre && v.pre.chars, pre: v.pre && { transcript: !!v.pre.transcript, words: v.pre.words }, error: v.error, notes: v.notes })),
+    level_note: 'Low skips the skim; second look skims only "maybe" videos with long transcripts',
     lesson: j.lesson ? store.get(j.lesson.id) && store.get(j.lesson.id).body.slice(0, 2500) : null,
   };
   console.log(JSON.stringify(out, null, 2));

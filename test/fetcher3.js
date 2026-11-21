@@ -79,6 +79,19 @@ const ts = (s) => `[${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}]`;
   assert.ok(reviewInputs.length > before);
   ok('Low usage skips the skim (keyword + chapter-spread excerpt only)');
 
+  // second look on Low: a "maybe" from an excerpt gets a skim of the whole video and one more review
+  asked.length = 0;
+  const lowReview = (input) => (/skim found across the WHOLE video/.test(input)
+    ? { summary: 's', techniques: [{ name: 'Repo map', when: 'When A repository is big', do: 'map it', why: 'w', evidence: '90:00' }], impact: 4, applicability: 4, confidence: 4, effort: 1, risk: 1, meets_request: true, reasoning: 'with the skim' }
+    : { summary: 's', techniques: [{ name: 'Repo map', when: 'When A repository is big', do: 'map it', why: 'w', evidence: 'x' }], impact: 3, applicability: 3, confidence: 3, effort: 2, risk: 2, meets_request: true, reasoning: 'excerpt only' });
+  const storeL = new (require('../src/store').Store)(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-fx-low-'))); // own vault: this run makes a lesson
+  const fxL = new F.Fetcher({ store: storeL, runner: null, deps: mkDeps({ ask: async (instr, input) => (/tryout step/.test(instr) ? mkDeps().ask(instr, input) : { text: JSON.stringify(lowReview(input)), usage: { input: 900, output: 90 }, cost: 0.002, model: 'claude-haiku-5-5' }) }) });
+  const j3 = await wait(fxL, fxL.create({ topic: 'agents keep re-reading files, low second look', usage: 'low', related: false }).id);
+  const v3 = j3.videos.find((v) => v.id === 'L1');
+  assert.ok(F.worth(lowReview('excerpt')).verdict === 'maybe', 'fixture: the excerpt-only review is a "maybe"');
+  assert.ok(asked.length > 0 && v3.second_look && v3.second_look.first_score < v3.score && v3.verdict === 'worth it', JSON.stringify({ asked: asked.length, sl: v3.second_look, score: v3.score, verdict: v3.verdict }));
+  ok('Low: a "maybe" on a long video gets a second look (skim + one more review) and can be upgraded');
+
   // ---- 2 + 3. general rules, tryout before teaching ----
   const lesson1 = store.get(j1.lesson.id);
   assert.ok(/Keep a repo map/.test(lesson1.body), 'the tryout\'s general wording is what gets taught');

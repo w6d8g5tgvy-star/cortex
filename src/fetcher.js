@@ -1034,6 +1034,27 @@ class Fetcher {
           }
           Object.assign(s, { review: rv, ...worth(rv, job.threshold) });
           this.track(job, r, 'reviewer');
+          // Second look on Low (which skips the skim): a "maybe" on a long video was judged from an excerpt only.
+          // Skim the whole transcript with the cheap model and review once more, if the run's limit allows.
+          // (Train AI phase 2: Low reviewed "Fabric Modding Tutorial: Update to 26.2" from an excerpt and scored 49.)
+          if (s.verdict === 'maybe' && level.skim === false && skimAsk && !full.skim && (full.transcript || '').length > 2.5 * exMax) {
+            const est2 = (full.transcript.length / 4 / 1e6) * 1.6 + (level.perVideo || 0.01); // skim + one more review
+            if (!overLimit() && (!job.budget || est2 < job.budget - job.usage.cost)) {
+              const first = s.score;
+              this.step(job, `Second look: "${clip(v.title, 40)}" scored ${first} ("maybe") from an excerpt, skimming the whole video`);
+              try {
+                const sk = await skimTranscript(skimAsk, job, full);
+                sk.runs.forEach((x) => this.track(job, x, 'skimmer'));
+                if (sk.moments.length) {
+                  full.skim = sk.moments;
+                  const r2 = await ask(REVIEW_INSTRUCTION, reviewInput(job, full), {});
+                  this.track(job, r2, 'reviewer');
+                  const rv2 = parseReview(r2.text);
+                  Object.assign(s, { review: rv2, ...worth(rv2, job.threshold), skim: { moments: sk.moments.length, parts: sk.parts }, second_look: { first_score: first } });
+                } else s.second_look = { first_score: first, skim: 'no usable moments found' };
+              } catch (e) { s.second_look = { first_score: first, error: clip(e.message, 160) }; }
+            }
+          }
           reviewsDone++;
           if (useCache) this.cachePut(reviewKey, { review: rv, comments: s.comments, links: s.links, frames: s.frames, chapters: s.chapters });
         } catch (e) { s.error = clip(e.message, 300); }
