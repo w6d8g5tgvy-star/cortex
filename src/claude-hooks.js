@@ -228,7 +228,7 @@ function recall(vault, project, prompt, seen = {}) {
   if (hits.length) hits = hits.filter((h) => h.score >= hits[0].score * 0.75);
   hits = hits.slice(0, 4);
   let picks = [];
-  try { picks = require('./lesson-select').select(store, { project, text: prompt, max: 3, minScore: 2 }).filter((p) => !seen['lesson:' + p.lesson + ':' + p.name]); } catch { picks = []; }
+  try { picks = require('./lesson-select').select(store, { project, text: prompt, max: 3, minScore: 2, minRel: 0.9 /* recall-eval plateau 0.8–1.0: off-topic techniques on chatter 6 → 3, all technique prompts still served */ }).filter((p) => !seen['lesson:' + p.lesson + ':' + p.name]); } catch { picks = []; }
   if (!hits.length && !picks.length) return { text: '', ids: {} };
   const ids = Object.fromEntries(hits.map((h) => [h.rec.id, String(h.rec.meta.updated || '')]));
   for (const p of picks) ids['lesson:' + p.lesson + ':' + p.name] = '1';

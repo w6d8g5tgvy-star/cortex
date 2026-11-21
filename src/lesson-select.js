@@ -17,23 +17,31 @@ function lessonsIn(store, project) {
  * Pick the techniques that fit `text` (a task or prompt). → [{ lesson, title, name, line, score }]
  * At most `max` (default 5), at most 3 from one lesson, near-duplicates dropped, quarantined ones never included.
  */
-function select(store, { project, text, max = 5, minScore = 1 } = {}) {
+function select(store, { project, text, max = 5, minScore = 1, minRel = 0 } = {}) {
   const want = terms(text);
   if (!want.length) return [];
   const W = new Set(want);
-  const cands = [];
+  // Gather every technique first, so each word can be weighted by how rare it is across techniques: long advice
+  // texts share generic words ("test", "run", "update"), which used to make techniques match almost any prompt.
+  const all = [];
   for (const rec of lessonsIn(store, project)) {
     let techs = [];
     try { techs = JSON.parse(rec.meta.fetcher_lesson || '[]'); } catch { continue; }
     const topic = terms(rec.title.replace(/^Lesson:\s*/i, ''));
-    const topicHit = topic.filter((w) => W.has(w)).length;
-    for (const t of techs) {
-      if (t.safety === 'quarantine') continue;
-      const own = terms([t.name, t.when, t.do].join(' '));
-      const hit = own.filter((w) => W.has(w)).length;
-      const score = hit * 2 + topicHit + (t.trust === 'high' ? 1 : t.trust === 'low' ? -0.5 : 0) + Math.min(2, (t.sources || []).length - 1) * 0.5;
-      if (hit + topicHit >= minScore) cands.push({ rec, t, own, score });
-    }
+    for (const t of techs) if (t.safety !== 'quarantine') all.push({ rec, t, topic, own: terms([t.name, t.when, t.do].join(' ')) });
+  }
+  const df = new Map();
+  for (const a of all) for (const w of new Set([...a.own, ...a.topic])) df.set(w, (df.get(w) || 0) + 1);
+  // Normalised to 0–1 so `minRel` means the same in a vault with 5 techniques or 500 (≈ "distinctive words matched").
+  const idf = (w) => Math.log(1 + all.length / (1 + (df.get(w) || 0))) / Math.log(1 + all.length || 2);
+  const cands = [];
+  for (const { rec, t, topic, own } of all) {
+    const ownHits = own.filter((w) => W.has(w));
+    const topicHits = topic.filter((w) => W.has(w));
+    const hit = ownHits.length; const topicHit = topicHits.length;
+    const rel = [...new Set([...ownHits, ...topicHits])].reduce((s, w) => s + idf(w), 0); // how distinctive the overlap is
+    const score = hit * 2 + topicHit + (t.trust === 'high' ? 1 : t.trust === 'low' ? -0.5 : 0) + Math.min(2, (t.sources || []).length - 1) * 0.5;
+    if (hit + topicHit >= minScore && rel >= minRel) cands.push({ rec, t, own, score: score + rel });
   }
   cands.sort((a, b) => b.score - a.score);
   const out = [];
