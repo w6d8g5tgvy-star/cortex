@@ -269,7 +269,7 @@ function buildTools(store) {
         const hits = st.semantic && fs.existsSync(require('path').join(store.vault, '.cortex', 'embeddings.json')) ? await require('./semantic').hybrid(store, a.query, opts, st.model) : store.search(a.query, opts);
         return hits
           // The top 3 note hits carry the passage that best answers the query, so the answer is usually readable right here.
-          .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
+          .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(h.partial ? { match: 'partial (matches only some of your words)' } : {}), ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
       },
     },
     {

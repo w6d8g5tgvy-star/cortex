@@ -137,8 +137,13 @@ const tool = async (c, name, args) => {
     assert.ok(p.startsWith('## Updates\n') && p.includes('8 seconds'), p); // heading kept exactly as written
     assert.ok(st2.passage(rec, 'skills cortex-managed marker', 300).includes('.cortex-managed'));
     assert.strictEqual(st2.passage(rec, 'zebra giraffe', 300), '');
-    fs.rmSync(st2.vault, { recursive: true, force: true });
     ok('search passages: the paragraph that answers the query, with its section heading');
+    // never empty when part of the query matches; truly unknown words still give nothing
+    const loose = st2.search('decisions zebra marmalade quantum', { kind: 'note' });
+    assert.ok(loose.length && loose.every((h) => h.partial), JSON.stringify(loose.map((h) => h.rec.title)));
+    assert.deepStrictEqual(st2.search('zebra marmalade quantum', { kind: 'note' }), []);
+    fs.rmSync(st2.vault, { recursive: true, force: true });
+    ok('search falls back to partial matches (marked) instead of returning nothing');
   }
   srv.kill();
   fs.rmSync(vault, { recursive: true, force: true });

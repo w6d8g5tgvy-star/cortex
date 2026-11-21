@@ -415,6 +415,9 @@ class Store extends EventEmitter {
       hits.push({ score: Math.round(score * 100) / 10, rec: d.r, snippet });
     }
     hits.sort((a, b) => b.score - a.score || (a.rec.updated < b.rec.updated ? 1 : -1));
+    // Never answer "nothing" when some notes match part of the query: agents read [] as "Cortex has no record"
+    // and guess. Retry with any-word matching and mark those results as partial.
+    if (!hits.length && qt.length > 1 && !f.minMatch) return this.search(q, { ...f, minMatch: 1 }).map((h) => ({ ...h, partial: true }));
     return hits.slice(0, Number(f.limit) || 20);
   }
 
