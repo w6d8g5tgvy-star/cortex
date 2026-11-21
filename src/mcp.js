@@ -224,11 +224,22 @@ function buildTools(store) {
     },
     {
       name: 'memory_get',
-      description: 'Read any item (note, task or project) by id or title, including its links and backlinks.',
-      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Id (e.g. notes/my-note) or title') } },
+      description: 'Read any item (note, task or project) by id or title, including its links and backlinks. For a long note, pass `query` (what you are looking for) to get just the sections that answer it.',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Id (e.g. notes/my-note) or title'), query: str('Optional: what you are looking for. Returns only the matching sections and the note\'s outline.'), full: { type: 'boolean', description: 'Return the whole body even if the note is very long' } } },
       run: (a) => {
         const r = store.must(a.id);
-        return { ...store.toJSON(r), backlinks: store.backlinks(r.id).map((b) => ({ id: b.id, title: b.title })), unresolved_links: r.broken };
+        const out = { ...store.toJSON(r), backlinks: store.backlinks(r.id).map((b) => ({ id: b.id, title: b.title })), unresolved_links: r.broken };
+        const body = String(r.body || '');
+        // Every character returned is written into the agent's context and paid for. Journals, build histories and
+        // big lessons run to 15–70k characters, so long notes come back as an outline plus what was asked for.
+        // Up to 40 headings: the first 25 and the last 15 (newest entries are usually at the bottom of logs).
+        const outline = () => { const h = body.split(/\r?\n/).filter((l) => /^#{1,3}\s/.test(l)).map((l) => l.trim()); return h.length > 40 ? [...h.slice(0, 25), '…', ...h.slice(-15)] : h; };
+        if (a.query && !a.full) {
+          const p = store.passage(r, a.query, 2500);
+          if (p) return { ...out, body: undefined, matching_sections: p, outline: body.length > 3000 ? outline() : undefined, length: body.length, note: 'Only the sections matching your query. Call again with full: true for the whole note.' };
+        }
+        if (!a.full && body.length > 12000) return { ...out, body: body.slice(0, 3000) + '\n…', outline: outline(), length: body.length, note: `Long note (${body.length} characters): the start and the outline are shown. Pass query to get the sections you need, or full: true for everything.` };
+        return out;
       },
     },
     {

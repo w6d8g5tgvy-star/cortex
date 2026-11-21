@@ -159,6 +159,23 @@ const tool = async (c, name, args) => {
       fs.rmSync(shared, { recursive: true, force: true });
       ok('updates reload a note another process changed first, so neither edit is lost');
     }
+    // memory_get: long notes come back as outline + start (or the sections for a query); short ones whole
+    {
+      const lv = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-long-'));
+      const ls = new Store(lv);
+      const big = Array.from({ length: 40 }, (_, i) => `## Day ${i}\n${'Routine work on the shop. '.repeat(20)}`).join('\n\n') + '\n\n## Deploy rules\nDeploys go out on Fridays at 10:00; roll back with make rollback.';
+      const longNote = ls.create('note', { title: 'Shop history', body: big });
+      const shortNote = ls.create('note', { title: 'Short', body: 'Just a short note.' });
+      const get = require('../src/mcp').createMcp(ls).tools.find((t) => t.name === 'memory_get');
+      const d = get.run({ id: longNote.id }, {});
+      assert.ok(d.body.length < 3100 && d.outline.includes('## Deploy rules') && /Long note/.test(d.note));
+      const q = get.run({ id: longNote.id, query: 'when do deploys go out, rollback' }, {});
+      assert.ok(q.matching_sections.includes('Fridays at 10:00') && q.body === undefined, JSON.stringify(q).slice(0, 300));
+      assert.strictEqual(get.run({ id: longNote.id, full: true }, {}).body, ls.get(longNote.id).body);
+      assert.strictEqual(get.run({ id: shortNote.id }, {}).body, 'Just a short note.');
+      fs.rmSync(lv, { recursive: true, force: true });
+      ok('memory_get returns long notes as outline + start, or just the sections a query asks for; short notes whole');
+    }
   }
   srv.kill();
   fs.rmSync(vault, { recursive: true, force: true });
