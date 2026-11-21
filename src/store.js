@@ -308,8 +308,23 @@ class Store extends EventEmitter {
 
   scopeOf(rec) { return rec.kind === 'note' && rec.meta.project ? 'project' : 'system'; }
 
+  /** The record as it is on disk now: if another process (dashboard, an agent's MCP server, a hook, Obsidian)
+   *  changed the file since this process loaded it, reload it first, so an update never overwrites their edit. */
+  fresh(rec) {
+    let st;
+    try { st = fs.statSync(this.fileOf(rec.id)); } catch { return rec; }
+    if (st.mtimeMs === rec.mtime) return rec;
+    try {
+      const { meta, body } = parse(fs.readFileSync(this.fileOf(rec.id), 'utf8'));
+      const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body, mtime: st.mtimeMs };
+      this.index(next);
+      this.items.set(rec.id, next);
+      return next;
+    } catch { return rec; }
+  }
+
   update(ref, patch = {}) {
-    const rec = this.must(ref);
+    const rec = this.fresh(this.must(ref));
     if (patch.title !== undefined) {
       const t = String(patch.title).trim();
       if (!t) throw new Error('title cannot be empty');

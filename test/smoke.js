@@ -144,6 +144,21 @@ const tool = async (c, name, args) => {
     assert.deepStrictEqual(st2.search('zebra marmalade quantum', { kind: 'note' }), []);
     fs.rmSync(st2.vault, { recursive: true, force: true });
     ok('search falls back to partial matches (marked) instead of returning nothing');
+    // two processes, one note: an update must not overwrite the other process's newer edit
+    {
+      const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-two-'));
+      const p1 = new Store(shared);
+      const n = p1.create('note', { title: 'Shared log', body: 'line one' });
+      const p2 = new Store(shared); // a second process with its own cache
+      await new Promise((r) => setTimeout(r, 30));
+      p2.update(n.id, { append: 'line from process two' });
+      await new Promise((r) => setTimeout(r, 30));
+      p1.update(n.id, { append: 'line from process one' }); // p1's cache is stale
+      const onDisk = fs.readFileSync(path.join(shared, n.id + '.md'), 'utf8');
+      assert.ok(onDisk.includes('line one') && onDisk.includes('line from process two') && onDisk.includes('line from process one'), onDisk);
+      fs.rmSync(shared, { recursive: true, force: true });
+      ok('updates reload a note another process changed first, so neither edit is lost');
+    }
   }
   srv.kill();
   fs.rmSync(vault, { recursive: true, force: true });
