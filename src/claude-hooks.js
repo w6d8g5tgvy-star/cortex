@@ -213,16 +213,7 @@ function recall(vault, project, prompt, seen = {}) {
   // Ask for 12: journals are dropped below, and with 6 they used to take the slots the answering note needed.
   let hits = store.search(prompt, { kind: 'note', limit: 12, minMatch: 1, ...f })
     .filter((h) => !h.rec.meta.agent_journal && h.score >= 6 && seen[h.rec.id] !== String(h.rec.meta.updated || ''));
-  // A note whose title says what the prompt asks ("Cortex phone link" for "connect cortex to my phone") is usually
-  // the answer; long notes that mention the words everywhere outscore it in plain BM25. Boost by title coverage.
-  const { tokenize } = require('./store');
-  const FILL = new Set(['to', 'my', 'me', 'do', 'is', 'it', 'in', 'on', 'of', 'or', 'an', 'we', 'so', 'up', 'does', 'get', 'can', 'please', 'help']);
-  const pt = [...new Set(tokenize(prompt))].filter((t) => t.length > 1 && !FILL.has(t));
-  const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
-  if (pt.length) {
-    for (const h of hits) { const tt = tokenize(h.rec.title); const cov = pt.filter((t) => tt.some((x) => near(x, t))).length / pt.length; h.score = h.score * (1 + 2 * cov); }
-    hits.sort((a, b) => b.score - a.score);
-  }
+  hits = require('./store').titleBoost(hits, prompt); // a note titled like the question is usually its answer
   // Only notes close to the best match: this text is added to every prompt. Tuned on experiments/train-ai/recall-eval.js:
   // 0.75 keeps 10/12 right answers while cutting average hits 4.08 → 2.75 and noise on chatter prompts 20 → 14.
   if (hits.length) hits = hits.filter((h) => h.score >= hits[0].score * 0.75);

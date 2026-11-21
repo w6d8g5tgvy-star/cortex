@@ -66,8 +66,8 @@ function buildTools(store) {
       run: (a, ctx) => {
         const project = a.project ? store.resolveProject(a.project) : undefined;
         // Knowledge notes only (agent journals are logs, and their one-off details mislead), best 4 with their key passage.
-        const relevant = a.goal ? store.search(a.goal, { kind: 'note', limit: 12, ...(project ? { scope: 'project+system', projectScope: project } : {}) })
-          .filter((h) => !h.rec.meta.agent_journal).slice(0, 4)
+        const relevant = a.goal ? require('./store').titleBoost(store.search(a.goal, { kind: 'note', limit: 12, ...(project ? { scope: 'project+system', projectScope: project } : {}) })
+          .filter((h) => !h.rec.meta.agent_journal), a.goal).slice(0, 4)
           .map((h) => ({ id: h.rec.id, title: h.rec.title, passage: store.passage(h.rec, a.goal, 650) || h.snippet })) : null;
         const f = project ? { project } : {};
         const ins = brief.instructionsFor(store, project);
@@ -275,9 +275,11 @@ function buildTools(store) {
         const project = a.project ? store.resolveProject(a.project) : undefined;
         const f = project && a.scope !== 'all' ? { scope: 'project+system', projectScope: project } : {};
         // Default 6 (was 10): every result is written into the agent's context; the top hits now carry passages.
-        const opts = { kind: a.kind, type: a.type, tag: a.tag, limit: a.limit || 6, ...f };
+        const want = a.limit || 6;
+        const opts = { kind: a.kind, type: a.type, tag: a.tag, limit: Math.max(want, 12), ...f }; // a wider pool, then title re-rank
         const st = settings.load(store.vault).search;
-        const hits = st.semantic && fs.existsSync(require('path').join(store.vault, '.cortex', 'embeddings.json')) ? await require('./semantic').hybrid(store, a.query, opts, st.model) : store.search(a.query, opts);
+        const raw = st.semantic && fs.existsSync(require('path').join(store.vault, '.cortex', 'embeddings.json')) ? await require('./semantic').hybrid(store, a.query, opts, st.model) : store.search(a.query, opts);
+        const hits = require('./store').titleBoost(raw, a.query).slice(0, want);
         return hits
           // The top 3 note hits carry the passage that best answers the query, so the answer is usually readable right here.
           .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(h.partial ? { match: 'partial (matches only some of your words)' } : {}), ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
