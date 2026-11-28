@@ -20,8 +20,12 @@ note (`notes/cortex/cortex-2-2-master-implementation-checklist`) when Cortex is 
 ## Bug fixed
 - `cortex setup` (run by "Setup Cortex.bat/.command" and the new installers) was broken from 2.1.0 to 2.2.0. The Fetcher 2 merge replaced `src/setup.js`, which caused "run is not a function". The original setup code is restored as `src/appsetup.js`, with a regression test. **It should be released soon (2.2.1 or 2.3.0).**
 
+## 2.4 (released with this batch)
+- **Azure hosting** (#17 for Azure): App Service B1 + Cosmos DB (managed identity, no keys) + Key Vault owner code, owner devices, `/healthz`, two-way computer sync (`cortex runner --sync`), Bicep + `infra/setup-azure.sh` + GitHub Actions OIDC deploy. See `docs/azure-app-service-plan.md`. Tested with a fake Cosmos DB; not yet deployed to a real subscription.
+- **Cloud server mode** for any Linux server (`installers/install-cortex-server.sh`, `cortex pair`), and `installers/azure-cortex.sh` for a VM.
+
 ## Still open
-- #10 AI Research Lab, #27 Mobile app experience (push notifications), #28 Voice commands (voice input exists), #17 Independent cloud control center (needs hosting the user chooses; nothing paid is set up automatically).
+- #10 AI Research Lab, #27 Mobile app experience (push notifications), #28 Voice commands (voice input exists).
 - Merge the PC Claude's 13-improvement batch once it's pushed.
 - Before/after performance comparison and release notes.
 

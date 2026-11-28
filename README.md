@@ -26,6 +26,8 @@ It installs Node.js if needed, downloads Cortex into `~/Cortex-app`, connects yo
 
 **Adding a second computer** (to run agents there, or to keep a standby copy that opens when your main computer is off): in your main Cortex open **Settings → Devices → Add a computer**. Open the link it shows on the other computer, download the installer and double-click it. The installer only holds a one-time code that expires after 10 minutes.
 
+**Host Cortex on Azure** (App Service + Cosmos DB + Key Vault, about $13/month): see [docs/azure-app-service-plan.md](docs/azure-app-service-plan.md) — one script in Azure Cloud Shell sets it up.
+
 **Open Cortex even when your computers are off:** run it on a small always-on cloud server (free options exist). See [docs/cloud-server.md](docs/cloud-server.md): one line to paste on the server.
 
 ## Quick setup (recommended)
