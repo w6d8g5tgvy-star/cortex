@@ -126,6 +126,8 @@ function startServer({ store, port, host, token: cliToken }) {
   setTimeout(semIndex, 5000).unref();
   store.on('change', () => { clearTimeout(semTimer); semTimer = setTimeout(semIndex, 15000); semTimer.unref(); });
   const runner = new AgentRunner(store);
+  // AI team supervisor: launches approved team runs' tasks on free worker slots, reaps workers that exit silently
+  require('./teamlaunch').startLoop(store, runner);
   const smart = require('./smartsave/service').startService({ vault, store, conf: () => conf(), log: (e) => { try { store.log({ agent: 'cortex', ...e }); } catch { /* best effort */ } }, onChange: () => broadcast({ type: 'smartsave' }) });
   // Fetcher: this server is the one place research jobs run (agents' MCP processes only queue them).
   const fetcher = new Fetcher({ store, runner, broadcast: (ev) => broadcast(ev) });
@@ -574,6 +576,8 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     const local = isLocal(req) || (HOSTED && (() => { const d = deviceFor(req, u); return !!(d && d.owner); })());
     const json = async () => { const t = await readBody(req); return t ? JSON.parse(t) : {}; };
     const agent = local ? 'you' : 'you (phone)';
+    // AI team runs: approving (launches real agents) and stopping need this computer or an owner device
+    { const d = local ? null : deviceFor(req, u); if (await require('./team-api').handle(req, res, { p, m, store, runner, send, body: json, local: local || !!(d && d.owner), agent, url: u })) return; }
     const localOnly = () => { if (!local) { send(res, 403, { error: 'This setting can only be changed on the computer running Cortex.' }); return false; } return true; };
 
     if (p === '/api/standby' && m === 'GET') { let sb = null; try { sb = JSON.parse(fs.readFileSync(path.join(vault, '.cortex', 'standby.json'), 'utf8')); } catch { /* not a standby copy */ } return send(res, 200, { standby: sb, standbyComputers: require('./devices').list(vault).filter((d) => d.kind === 'computer').map((d) => ({ name: d.name, online: d.online, lastSeen: d.lastSeen })) }); }

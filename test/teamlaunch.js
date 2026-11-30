@@ -87,7 +87,8 @@ const plan = (s, workers = 2) => team.createRun(s, { project: 'shop', workers, t
     assert.strictEqual(await call('/api/team/run?id=' + r.runId, 'GET'), true); assert.strictEqual(out.pop()[1].runId, r.runId);
     await call('/api/team/approve', 'POST', { id: r.runId }, { local: false }); assert.strictEqual(out.pop()[0], 403);
     await call('/api/team/stop', 'POST', { id: r.runId }, { local: false }); assert.strictEqual(out.pop()[0], 403);
-    await call('/api/team/approve', 'POST', { id: r.runId, tool: 'codex', permission: 'bypassPermissions' }); const ap = out.pop(); assert.strictEqual(ap[1].permission, 'bypassPermissions'); assert.strictEqual(ap[1].model, null);
+    await call('/api/team/approve', 'POST', { id: r.runId, tool: 'codex', permission: 'bypassPermissions' }); assert.strictEqual(out.pop()[0], 400, 'no unattended team run without safety prompts');
+    await call('/api/team/approve', 'POST', { id: r.runId, tool: 'codex', permission: 'plan' }); const ap = out.pop(); assert.strictEqual(ap[1].permission, 'plan'); assert.strictEqual(ap[1].model, null);
     await call('/api/team/stop', 'POST', { id: r.runId }); assert.strictEqual(out.pop()[1].stopped, true);
     await call('/api/team/approve', 'POST', { id: 'nope' }); assert.strictEqual(out.pop()[0], 400);
     ok('API: list/get/approve/stop; remote callers refused; unknown run -> 400');

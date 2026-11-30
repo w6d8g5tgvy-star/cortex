@@ -8,7 +8,9 @@ const agents = require('./agents');
 const settings = require('./settings');
 const sessions = require('./sessions');
 
-const PERMISSIONS = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+// No bypassPermissions: these are unattended runs started by a scheduler; one click must not hand several agents a
+// mode with no safety prompts at all. Someone who really wants that can still launch a single agent by hand.
+const PERMISSIONS = ['default', 'acceptEdits', 'plan'];
 const DEFAULT_MODEL = 'sonnet'; // workers do bounded tasks: a lower-cost model by default, configurable per approval
 
 /** The USER approves a run for real launching. Never called from an AI-reachable path (see team-api.js). */
@@ -19,7 +21,6 @@ function approve(store, runId, { by, tool = 'claude', model, permission, maxMinu
   if (permission !== undefined && !PERMISSIONS.includes(permission)) throw new Error(`permission must be one of ${PERMISSIONS.join(', ')}`);
   const mm = maxMinutes === undefined ? 30 : Number(maxMinutes);
   if (!(mm >= 1 && mm <= 600)) throw new Error('maxMinutes must be 1-600');
-  // bypassPermissions only when asked for explicitly; the default is the safe edit-approving mode
   const cleaned = agents.cleanModel(model === undefined ? (tool === 'claude' ? DEFAULT_MODEL : undefined) : model) || null;
   return team.update(store, runId, (run) => {
     if (run.stopped) throw new Error('This run was stopped; create a new one.');
