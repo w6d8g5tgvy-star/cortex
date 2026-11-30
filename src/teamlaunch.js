@@ -3,10 +3,15 @@
 //  - A run launches nothing until approve() recorded who approved it and with which launcher settings.
 //  - The launcher refuses folders outside Settings -> Agent control, like every other launch path in Cortex.
 //  - A worker that exits without calling team_report is reported as failed, so team.js retry logic applies.
+//  - Each worker starts INSIDE its own git worktree (workspaces.js) opened with the task's file scope; Claude Code can
+//    only edit inside its start folder, so that is also what keeps it there. When the worker reports success the
+//    supervisor merges the workspace (git merge --no-ff; a conflict changes nothing and goes to the user).
 const team = require('./team');
 const agents = require('./agents');
 const settings = require('./settings');
 const sessions = require('./sessions');
+const ws = require('./workspaces');
+const { execFileSync } = require('child_process');
 
 // No bypassPermissions: these are unattended runs started by a scheduler; one click must not hand several agents a
 // mode with no safety prompts at all. Someone who really wants that can still launch a single agent by hand.
@@ -31,13 +36,14 @@ function approve(store, runId, { by, tool = 'claude', model, permission, maxMinu
 
 const isApproved = (run) => !!(run && run.launcher && run.launcher.approvedBy);
 
-function prompt(run, task, slot, session, detail) {
+function prompt(run, task, slot, session, detail, branch) {
   return [
     `You are worker ${slot} (session ${session}) in AI team run ${run.id}. Do exactly ONE task, then report.`,
     '', `TASK ${task.id}: ${task.title}`, '', String(detail || '').trim() || '(no further description)', '',
     'How to work:',
+    `- This folder is your own isolated copy of the project (git worktree${branch ? `, branch ${branch}` : ''}). Work only here and only on the files in the File scope above.`,
     `- Call the MCP tool team_heartbeat {run: "${run.id}", slot: "${slot}"} every few minutes. If the answer says stopped or paused, stop working at once.`,
-    '- For code changes call the MCP tool workspace {action: "open", task: "' + task.id + '", files: <the File scope above>} and work only inside that isolated workspace and inside that file scope. Commit there; do not touch other files.',
+    '- Run the project tests here, then commit your changes with git. The supervisor merges your committed work into the project after you report; you do not merge.',
     `- When finished call team_report {run: "${run.id}", task: "${task.id}", ok: true, summary: "<what you did>"}. If you cannot meet the acceptance criteria call it with ok: false and the reason. Never leave without reporting.`,
     '- Do not create team runs, launch other agents, or change anything outside the task.',
   ].join('\n');
@@ -55,8 +61,12 @@ function makeLauncher(store, runner, run) {
     const cwd = proj && proj.meta.folder;
     if (!cwd) throw new Error(`Project "${cur.project}" has no linked folder`);
     if (!agents.folderAllowed(cwd, conf.folders)) throw new Error(`The project folder is not one of the allowed folders (Settings -> Agent control): ${cwd}`);
-    const r = runner.launch({ tool: L.tool, model: L.model || undefined, prompt: prompt(cur, task, slot, session, task.body), cwd, permission: L.permission, maxMinutes: Math.min(L.maxMinutes, conf.maxMinutes || L.maxMinutes), project: cur.project, task: task.id, from: session });
-    return { job: r && r.id };
+    const scope = String(((store.get(task.id) || {}).meta || {}).scope || '').split(',').map((x) => x.trim()).filter(Boolean);
+    let w;
+    try { w = ws.open(cwd, { taskId: task.id, agent: `team ${slot}`, session, files: scope }); }
+    catch (e) { if (/overlaps/.test(e.message)) throw Object.assign(new Error(e.message), { code: 'BUSY' }); throw e; } // files held by another task: wait, not a failure
+    const r = runner.launch({ tool: L.tool, model: L.model || undefined, prompt: prompt(cur, task, slot, session, task.body, w.branch), cwd: w.path, permission: L.permission, maxMinutes: Math.min(L.maxMinutes, conf.maxMinutes || L.maxMinutes), project: cur.project, task: task.id, from: session });
+    return { job: r && r.id, workspace: w.id };
   };
 }
 
@@ -74,11 +84,44 @@ function reap(store, runner, runId) {
   return out;
 }
 
+/** Merge the workspaces of tasks reported done (also after the run finished). Conflicts change nothing: the task is
+ *  marked and the user is asked. Uncommitted leftovers are committed first so finished work is never dropped. */
+function integrateDone(store, runId) {
+  const run = team.get(store, runId); const proj = store.get('projects/' + run.project); const root = proj && proj.meta.folder; const out = [];
+  if (!root) return out;
+  for (const ts of run.tasks) {
+    if (ts.status !== 'done' || !ts.workspace || ts.integrated || ts.integration_error) continue;
+    const w = ws.list(root).find((x) => x.id === ts.workspace);
+    let res;
+    if (!w) res = { ok: false, error: 'its workspace is gone' };
+    else {
+      try {
+        if (w.mode === 'git' && execFileSync('git', ['status', '--porcelain'], { cwd: w.path, encoding: 'utf8', windowsHide: true }).trim()) {
+          execFileSync('git', ['add', '-A'], { cwd: w.path, windowsHide: true });
+          execFileSync('git', ['-c', 'user.name=Cortex team', '-c', 'user.email=team@cortex.local', 'commit', '-q', '-m', `Team run ${run.id}: ${ts.title} (uncommitted work saved by the supervisor)`], { cwd: w.path, windowsHide: true });
+        }
+        res = ws.integrate(root, w, {});
+      } catch (e) { res = { ok: false, error: e.message }; }
+    }
+    const why = res.ok ? '' : `${res.error || 'merge failed'}${res.conflicts && res.conflicts.length ? `: ${res.conflicts.join(', ')}` : ''}`;
+    team.update(store, runId, (r) => {
+      const t = r.tasks.find((x) => x.id === ts.id);
+      if (res.ok) t.integrated = true; else { t.integration_error = why; r.needs_user.push({ taskId: ts.id, why: `Finished, but its work could not be merged: ${why}. Nothing was changed in the project.` }); }
+    });
+    if (res.ok && w) { try { ws.close(root, w, { removeBranch: true }); } catch { /* keep the branch if it cannot be removed */ } }
+    try { store.update(ts.id, { append: res.ok ? `Merged into the project by the team supervisor${res.merged === false ? ' (no changes)' : ''}.` : `**Not merged:** ${why}. The project was not changed; the work is still on its branch.` }); } catch { /* note optional */ }
+    out.push({ taskId: ts.id, ok: !!res.ok, ...(why ? { why } : {}) });
+  }
+  return out;
+}
+
 /** One supervisor pass over every approved, live run. Returns what happened (for tests/logging). */
 function pass(store, runner) {
   const out = [];
   for (const run of team.list(store)) {
-    if (!isApproved(run) || run.stopped || run.finished) continue;
+    if (!isApproved(run) || run.stopped) continue;
+    try { const merged = integrateDone(store, run.id); if (merged.length) out.push({ runId: run.id, merged }); } catch (e) { out.push({ runId: run.id, error: e.message }); }
+    if (run.finished) continue;
     try { const reaped = reap(store, runner, run.id); out.push({ runId: run.id, reaped, tick: team.tick(store, run.id, { launch: makeLauncher(store, runner, run) }) }); } catch (e) { out.push({ runId: run.id, error: e.message }); }
   }
   return out;
@@ -100,4 +143,4 @@ function runs(store) {
   }));
 }
 
-module.exports = { approve, makeLauncher, reap, pass, startLoop, runs, isApproved, prompt, DEFAULT_MODEL };
+module.exports = { approve, makeLauncher, reap, integrateDone, pass, startLoop, runs, isApproved, prompt, DEFAULT_MODEL };

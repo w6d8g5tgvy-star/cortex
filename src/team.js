@@ -153,7 +153,7 @@ function tick(store, runId, opts = {}) {
       ts.status = 'running'; s.task = ts.id; s.last_beat = at; ts.attempts.push({ slot: s.slot, session: s.session, at }); run.runs++;
       save(vault, run); // persisted BEFORE launching: a crash can lose a launch but never repeat one
       const t = store.get(ts.id);
-      try { const lr = opts.launch({ task: { id: ts.id, title: ts.title, body: t ? t.body : '', project: run.project }, slot: s.slot, session: s.session }); if (lr && lr.job) ts.attempts[ts.attempts.length - 1].job = lr.job; /* runner job id, used to notice a worker that exited silently */ out.launched.push({ taskId: ts.id, slot: s.slot, session: s.session }); } catch (e) {
+      try { const lr = opts.launch({ task: { id: ts.id, title: ts.title, body: t ? t.body : '', project: run.project }, slot: s.slot, session: s.session }); if (lr && lr.job) ts.attempts[ts.attempts.length - 1].job = lr.job; if (lr && lr.workspace) ts.workspace = lr.workspace; /* runner job id, used to notice a worker that exited silently */ out.launched.push({ taskId: ts.id, slot: s.slot, session: s.session }); } catch (e) {
         // the computer is already running as many agents as allowed: undo this assignment and try on a later tick
         // (counting it as a failed attempt would block healthy tasks just because the machine was busy)
         if (e && e.code === 'BUSY') { s.task = null; ts.status = 'queued'; ts.attempts.pop(); run.runs--; store.update(ts.id, { status: 'todo', assignee: null, owner_session: null }); out.busy = true; break; }

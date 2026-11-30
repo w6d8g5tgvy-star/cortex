@@ -328,6 +328,9 @@ class AgentRunner {
       if (resume) args.push('--resume', String(resume).replace(/[^\w-]/g, ''));
       if (['default', 'acceptEdits', 'plan', 'bypassPermissions'].includes(permission)) args.push('--permission-mode', permission);
       if (model) args.push('--model', model);
+      // A separate Cortex for these agents (benchmarks, a test copy): its MCP config replaces the user's servers, so
+      // they talk to that copy's vault instead of the real one. Unset in normal use.
+      if (process.env.CORTEX_AGENT_MCP_CONFIG) args.push('--mcp-config', process.env.CORTEX_AGENT_MCP_CONFIG, '--strict-mcp-config');
     } else {
       args = ['exec', '--skip-git-repo-check', '--json'];
       if (permission === 'acceptEdits') args.push('--full-auto');

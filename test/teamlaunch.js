@@ -39,8 +39,9 @@ const plan = (s, workers = 2) => team.createRun(s, { project: 'shop', workers, t
     const t0 = Date.now(); tl.pass(s, rn); assert.ok(Date.now() - t0 < 2000, 'fast');
     assert.strictEqual(rn.calls.length, 1);
     const c = rn.calls[0];
-    assert.strictEqual(c.cwd, code); assert.strictEqual(c.permission, 'acceptEdits'); assert.strictEqual(c.model, 'haiku'); assert.strictEqual(c.maxMinutes, 10);
-    for (const x of ['src/cart.js', 'cart totals right', r.runId, 'w1', 'team_heartbeat', 'team_report', 'workspace', 'Build cart']) assert.ok(c.prompt.includes(x), 'prompt has ' + x);
+    assert.ok(c.cwd.includes('.cortex-workspaces') && require('fs').existsSync(c.cwd), 'worker starts inside its own workspace: ' + c.cwd); assert.strictEqual(c.permission, 'acceptEdits'); assert.strictEqual(c.model, 'haiku'); assert.strictEqual(c.maxMinutes, 10);
+    for (const x of ['src/cart.js', 'cart totals right', r.runId, 'w1', 'team_heartbeat', 'team_report', 'isolated copy', 'Build cart']) assert.ok(c.prompt.includes(x), 'prompt has ' + x);
+    assert.ok(team.get(s, r.runId).tasks[0].workspace, 'workspace id recorded on the task');
     assert.strictEqual(team.get(s, r.runId).tasks[0].attempts[0].job, c.id, 'job id recorded on the attempt');
     tl.pass(s, rn); assert.strictEqual(rn.calls.length, 1, 'busy slot, live worker: nothing more launched');
     ok('prompt carries scope/acceptance/run/slot; job id recorded; cwd = project folder');

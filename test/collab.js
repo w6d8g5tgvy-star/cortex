@@ -100,6 +100,49 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=test', '-c',
     ok('team_create/team_tick/team_status on the same project: 2 ready tasks planned for 2 slots, dependent task held, nothing launched');
   }
 
+  // 2b. Supervisor-owned workspaces with a real git repo: worker starts inside its worktree, supervisor merges on
+  //     success (committing forgotten leftovers), a conflict changes nothing and goes to the user.
+  {
+    const settings = require('../src/settings'); const team = require('../src/team'); const tl = require('../src/teamlaunch');
+    const v = tmp('cortex-collab-sup-'); const s = new Store(v);
+    const repo = path.join(tmp('cortex collab sup '), 'shop'); fs.mkdirSync(repo);
+    git(repo, 'init', '-q', '-b', 'main'); git(repo, 'config', 'core.autocrlf', 'false'); git(repo, 'config', 'user.name', 'test'); git(repo, 'config', 'user.email', 'test@example.com');
+    for (const f of ['cart.js', 'pay.js', 'shared.js']) fs.writeFileSync(path.join(repo, f), f + '\n');
+    git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'init');
+    s.create('project', { title: 'Shop', folder: repo });
+    settings.save(v, { ...settings.load(v), agents: { ...settings.load(v).agents, enabled: true, folders: [repo] } });
+    const run = team.createRun(s, { project: 'shop', workers: 3, tasks: [{ title: 'Cart', scope: ['cart.js'] }, { title: 'Pay', scope: ['pay.js'] }, { title: 'Shared A', scope: ['shared.js'] }] });
+    tl.approve(s, run.runId, { by: 'test' });
+    const calls = []; const live = new Set(); let n = 0;
+    const runner = { launch(o) { const id = 'job-' + (++n); calls.push({ ...o, id }); live.add(id); return { id }; }, running() { return [...live]; } };
+    tl.pass(s, runner);
+    assert.strictEqual(calls.length, 3, 'three workers launched');
+    for (const c of calls) assert(c.cwd.includes('.cortex-workspaces') && fs.existsSync(path.join(c.cwd, '.git')), 'worker cwd is a worktree: ' + c.cwd);
+    const byTitle = (t) => calls.find((c) => c.prompt.includes(t));
+    // workers: Cart commits properly; Pay forgets to commit; Shared A edits shared.js while main also changes it (conflict)
+    fs.writeFileSync(path.join(byTitle('Cart').cwd, 'cart.js'), 'cart v2\n'); git(byTitle('Cart').cwd, 'commit', '-qam', 'cart v2');
+    fs.writeFileSync(path.join(byTitle('Pay').cwd, 'pay.js'), 'pay v2\n');
+    fs.writeFileSync(path.join(byTitle('Shared A').cwd, 'shared.js'), 'from worker\n'); git(byTitle('Shared A').cwd, 'commit', '-qam', 'shared from worker');
+    fs.writeFileSync(path.join(repo, 'shared.js'), 'from someone else\n'); git(repo, 'commit', '-qam', 'shared changed on main');
+    const head0 = git(repo, 'rev-parse', 'HEAD').trim();
+    const st = team.get(s, run.runId);
+    for (const t of st.tasks) { team.report(s, run.runId, { taskId: t.id, ok: true, summary: 'done' }); live.delete(t.attempts[t.attempts.length - 1].job); }
+    tl.pass(s, runner);
+    assert.strictEqual(fs.readFileSync(path.join(repo, 'cart.js'), 'utf8'), 'cart v2\n', 'committed work merged');
+    assert.strictEqual(fs.readFileSync(path.join(repo, 'pay.js'), 'utf8'), 'pay v2\n', 'forgotten uncommitted work saved and merged');
+    assert.strictEqual(fs.readFileSync(path.join(repo, 'shared.js'), 'utf8'), 'from someone else\n', 'conflict: project untouched');
+    assert.strictEqual(git(repo, 'status', '--porcelain', '--untracked-files=no').trim(), '', 'no half-merge left');
+    assert.notStrictEqual(git(repo, 'rev-parse', 'HEAD').trim(), head0);
+    const after = team.get(s, run.runId);
+    const shared = after.tasks.find((t) => t.title === 'Shared A');
+    assert(shared.integration_error && /conflict/i.test(shared.integration_error), JSON.stringify(shared));
+    assert(after.needs_user.some((x) => x.taskId === shared.id && /could not be merged/.test(x.why)), 'user is asked');
+    assert.strictEqual(after.tasks.filter((t) => t.integrated).length, 2);
+    tl.pass(s, runner); // idempotent: nothing merged twice, no duplicate needs_user
+    assert.strictEqual(team.get(s, run.runId).needs_user.length, after.needs_user.length);
+    ok('supervisor: workers start inside their own worktrees; finished work merged (uncommitted leftovers saved); a conflict changes nothing and asks the user; idempotent');
+  }
+
   // 3. The real server: Team page served, its APIs mounted, approval and stop work from this computer.
   {
     const settings = require('../src/settings');
