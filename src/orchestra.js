@@ -13,34 +13,58 @@ function blockedBy(store, t) { return deps(store, t).filter((d) => d.missing || 
 /** When did this agent last do anything? (activity log) */
 function lastSeen(store, agent) { for (let i = store.activity.length - 1; i >= 0; i--) if (store.activity[i].agent === agent) return Date.parse(store.activity[i].ts); return 0; }
 
-/** The next task an agent should take: open, dependencies done, not owned by another active agent. Claims it. */
-function nextTask(store, { agent, project, claim = true }) {
+// Ownership is by SESSION when known (owner_session): two sessions with the same name ("claude-code" on the desktop
+// and in the cloud) are different owners. The owner's lease is its own session's last activity (a heartbeat: any
+// live_update / tool call / hook event), falling back to the name's activity for older claims.
+const mine = (t, agent, session) => (t.meta.owner_session ? !!session && t.meta.owner_session === session : t.meta.assignee === agent);
+function ownerActive(store, t) {
+  // The lease starts at the claim itself (claimed_at) and is renewed by the owner's activity.
+  let seen = Date.parse(t.meta.claimed_at || 0) || 0;
+  if (t.meta.owner_session) { try { const s = require('./sessions').get(store.vault, t.meta.owner_session); seen = Math.max(seen, Date.parse((s && (s.updated || s.started)) || 0) || 0); } catch { /* none */ } }
+  // only claims made before sessions were recorded fall back to the NAME's activity: otherwise another session with
+  // the same name would keep this owner's lease alive forever
+  else seen = Math.max(seen, lastSeen(store, t.meta.assignee));
+  return Date.now() - seen < STALE_MS;
+}
+/** Why `agent`/`session` may not take this task now, or '' if it may. */
+function refusal(store, t, agent, session) {
+  const owner = t.meta.assignee;
+  if (owner === 'you') return `"${t.title}" is assigned to the user.`;
+  if (owner && !mine(t, agent, session) && ownerActive(store, t)) return `"${t.title}" is owned by ${owner}${t.meta.owner_session ? ` (${owner}@${t.meta.owner_session})` : ''}, who is active. Pick another task (next_task) or ask them with agent_send.`;
+  const b = blockedBy(store, t);
+  if (b.length) return `"${t.title}" is waiting on: ${b.map((x) => x.title || x.id).join(', ')}`;
+  return '';
+}
+// Claim atomically: the check runs again on the fresh copy inside the note's write lock, so of two agents claiming
+// the same task at the same moment exactly one wins.
+function takeTask(store, t, agent, session, extra = {}) {
+  const prev = t.meta.assignee && !mine(t, agent, session) ? t.meta.assignee : null;
+  const r = store.update(t.id, { assignee: agent, ...(session ? { owner_session: session } : {}), claimed_at: new Date().toISOString(), ...extra, ...(prev ? { append: `**${new Date().toISOString().slice(0, 16).replace('T', ' ')} · Cortex:** handed over from ${prev} (no activity for 2+ hours) to ${agent}.` } : {}) }, { precondition: (fresh) => refusal(store, fresh, agent, session) });
+  return { rec: r, previousOwner: prev };
+}
+
+/** The next task an agent should take: open, dependencies done, not owned by another active session. Claims it. */
+function nextTask(store, { agent, project, claim = true, session }) {
   const open = store.list('task', { project, open: true }).filter((t) => t.meta.status !== 'blocked');
-  const now = Date.now();
-  const cands = open.filter((t) => !blockedBy(store, t).length).filter((t) => {
-    const owner = t.meta.assignee; if (!owner || owner === agent || owner === 'you') return !owner || owner === agent;
-    return now - lastSeen(store, owner) > STALE_MS; // the owner went quiet: can be taken over
-  });
+  const cands = open.filter((t) => !refusal(store, t, agent, session));
   if (!cands.length) return { task: null, reason: open.length ? 'Every open task is owned by an active agent or waiting on other tasks.' : 'No open tasks.' };
   const PR = { urgent: 0, high: 1, medium: 2, low: 3 };
   cands.sort((a, b) => (a.meta.status === 'doing' ? -1 : 0) - (b.meta.status === 'doing' ? -1 : 0) || (PR[a.meta.priority] ?? 2) - (PR[b.meta.priority] ?? 2) || (a.created < b.created ? -1 : 1));
-  const t = cands[0];
-  const takeover = t.meta.assignee && t.meta.assignee !== agent;
-  if (claim) {
-    store.update(t.id, { assignee: agent, status: 'doing', ...(takeover ? { append: `**${new Date().toISOString().slice(0, 16).replace('T', ' ')} · Cortex:** handed over from ${t.meta.assignee} (no activity for 2+ hours) to ${agent}.` } : {}) });
-    store.log({ agent, action: takeover ? 'task.handoff' : 'task.claim', summary: `${takeover ? `Took over from ${t.meta.assignee}` : 'Claimed'}: "${t.title}"`, project: t.meta.project, ref: t.id });
+  if (!claim) { const t = cands[0]; return { task: { id: t.id, title: t.title, project: t.meta.project, priority: t.meta.priority } }; }
+  for (const t of cands) {
+    let got;
+    try { got = takeTask(store, t, agent, session, { status: 'doing' }); } catch (e) { if (e.code === 'PRECONDITION') continue; throw e; } // someone else won it: try the next
+    store.log({ agent, action: got.previousOwner ? 'task.handoff' : 'task.claim', summary: `${got.previousOwner ? `Took over from ${got.previousOwner}` : 'Claimed'}: "${t.title}"`, project: t.meta.project, ref: t.id });
+    return { task: { id: t.id, title: t.title, project: t.meta.project, priority: t.meta.priority, takeover: !!got.previousOwner, previousOwner: got.previousOwner || undefined } };
   }
-  return { task: { id: t.id, title: t.title, project: t.meta.project, priority: t.meta.priority, takeover: !!takeover, previousOwner: takeover ? t.meta.assignee : undefined } };
+  return { task: null, reason: 'Other agents claimed the available tasks first.' };
 }
 
-/** Claim a specific task; refuses if another active agent owns it (conflict prevention). */
-function claim(store, id, agent) {
+/** Claim a specific task; refuses if another active session owns it (conflict prevention). */
+function claim(store, id, agent, session) {
   const t = store.must(id);
-  const owner = t.meta.assignee;
-  if (owner && owner !== agent && owner !== 'you' && Date.now() - lastSeen(store, owner) < STALE_MS) throw new Error(`"${t.title}" is owned by ${owner}, who is active. Pick another task (next_task) or ask them with agent_send.`);
-  const b = blockedBy(store, t);
-  if (b.length) throw new Error(`"${t.title}" is waiting on: ${b.map((x) => x.title || x.id).join(', ')}`);
-  store.update(t.id, { assignee: agent, status: t.meta.status === 'todo' ? 'doing' : t.meta.status });
+  const why = refusal(store, t, agent, session); if (why) throw new Error(why);
+  takeTask(store, t, agent, session, { status: t.meta.status === 'todo' ? 'doing' : t.meta.status });
   return { claimed: t.id };
 }
 

@@ -26,6 +26,7 @@ ok('dependencies decide the order; claimed tasks can\'t be taken by another acti
 
 // ---------- recovery when an agent goes quiet ----------
 st.activity.forEach((e) => { if (e.agent === 'claude-code') e.ts = new Date(Date.now() - 3 * 3600e3).toISOString(); });
+st.update(a.id, { claimed_at: new Date(Date.now() - 3 * 3600e3).toISOString() }); // the claim itself starts the lease: it too was 3 h ago
 const n3 = tool('next_task').run({ project: 'shop' }, { agent: 'codex' });
 assert.equal(n3.task.id, a.id); assert.ok(n3.task.takeover);
 assert.equal(st.get(a.id).meta.assignee, 'codex'); assert.ok(st.get(a.id).body.includes('handed over from claude-code'));

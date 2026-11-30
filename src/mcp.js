@@ -608,13 +608,13 @@ function buildTools(store) {
       name: 'next_task',
       description: 'Get (and claim) the most important open task you can work on: its dependencies are done and no other active agent owns it. Tasks whose agent has been silent for 2+ hours can be taken over. One task at a time.',
       inputSchema: { type: 'object', properties: { project: str('Project slug (optional)'), peek: { type: 'boolean', description: 'Just look, do not claim' } } },
-      run: (a, ctx) => require('./orchestra').nextTask(store, { agent: ctx.agent, project: a.project ? store.resolveProject(a.project) : undefined, claim: !a.peek }),
+      run: (a, ctx) => require('./orchestra').nextTask(store, { agent: ctx.agent, session: ctx.sessionId, project: a.project ? store.resolveProject(a.project) : undefined, claim: !a.peek }),
     },
     {
       name: 'task_claim',
       description: 'Claim a specific task before working on it. Refused if another active agent owns it or it is waiting on other tasks (prevents two agents doing the same work).',
       inputSchema: { type: 'object', required: ['id'], properties: { id: str('Task id or title') } },
-      run: (a, ctx) => require('./orchestra').claim(store, a.id, ctx.agent),
+      run: (a, ctx) => require('./orchestra').claim(store, a.id, ctx.agent, ctx.sessionId),
     },
     {
       name: 'task_verify',

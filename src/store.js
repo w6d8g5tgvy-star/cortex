@@ -396,6 +396,9 @@ class Store extends EventEmitter {
 
   updateLocked(ref, patch = {}, opts = {}) {
     const rec = this.fresh(this.must(ref), { force: true }); // re-read from disk under the lock (no lost edits)
+    // opts.precondition(rec): checked on the fresh copy INSIDE the lock; return a message to refuse (e.g. "owned by
+    // another session"). This makes check-then-claim atomic across processes.
+    if (opts.precondition) { const why = opts.precondition(rec); if (why) { const e = new Error(String(why)); e.code = 'PRECONDITION'; throw e; } }
     if (opts.ifUpdated && String(rec.meta.updated || '') !== String(opts.ifUpdated)) {
       const e = new Error(`Conflict: "${rec.meta.title || rec.id}" was changed (updated ${rec.meta.updated}) after the version you read (${opts.ifUpdated}). Read it again, merge your change, and retry.`);
       e.code = 'CONFLICT'; e.current = rec.meta.updated; throw e;
