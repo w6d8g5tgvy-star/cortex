@@ -33,6 +33,48 @@ function stem(w) {
   return w.replace(/(ational|ization|fulness|ousness|iveness)$/, (m) => ({ ational: 'ate', ization: 'ize', fulness: 'ful', ousness: 'ous', iveness: 'ive' }[m]))
     .replace(/(ments?|ings?|edly|ed|ly|ers?|ies|es|s)$/, (m) => (m === 'ies' ? 'y' : '')).replace(/(.)\1$/, '$1');
 }
+/** Write a file so that readers (and a crash or power cut) see either the old or the new content, never half a file:
+ *  write a hidden temp file in the same folder, flush it to disk, then rename it over the target. On Windows the
+ *  rename can briefly fail while antivirus, search indexing or Obsidian holds the file: retry, and only then fall back
+ *  to a direct write (the previous version is already in history). Reliability brief A, 2026-11-29. */
+const sleepMs = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { const u = Date.now() + ms; while (Date.now() < u) { /* fallback */ } } };
+
+/** Run `fn` while holding a short cross-process lock on `file` (a hidden ".<name>.lock" beside it). The dashboard,
+ *  every agent's MCP server and the Claude Code hooks are separate processes writing the same vault: without this,
+ *  4 processes appending to one note lost 147 of 200 lines (experiments/reliability/check.js). A lock older than
+ *  10 s is treated as left behind by a crashed process and removed. */
+function withFileLock(file, fn, { timeoutMs = 15000, staleMs = 20000 } = {}) {
+  const lock = path.join(path.dirname(file), `.${path.basename(file)}.lock`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const t0 = Date.now(); let wait = 2;
+  for (;;) {
+    try { const fd = fs.openSync(lock, 'wx'); fs.writeSync(fd, String(process.pid)); fs.closeSync(fd); break; } catch (e) {
+      // Windows answers EPERM/EACCES/EBUSY (not EEXIST) while another process is deleting the lock: also "taken".
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.unlinkSync(lock); continue; } } catch { /* being deleted: retry */ }
+      if (Date.now() - t0 > timeoutMs) throw new Error(`"${path.basename(file)}" is busy (another Cortex process is writing it); try again`);
+      sleepMs(wait); wait = Math.min(25, wait * 2);
+    }
+  }
+  try { return fn(); } finally { try { fs.unlinkSync(lock); } catch { /* already gone */ } }
+}
+
+function writeFileAtomic(file, data) {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now().toString(36)}.tmp`);
+  try {
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } throw e; } // e.g. disk full: the original is untouched
+  for (let i = 0; i < 6; i++) {
+    try { fs.renameSync(tmp, file); return; } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) { try { fs.unlinkSync(tmp); } catch { /* gone */ } throw e; }
+      sleepMs(15 * (i + 1)); // brief wait for the other program's handle to close
+    }
+  }
+  try { fs.unlinkSync(tmp); } catch { /* gone */ }
+  fs.writeFileSync(file, data); // still locked after ~300 ms: write in place as before
+}
+
 /** Re-rank search hits by how much of the question their TITLE covers ("Cortex phone link" for "connect cortex to
  *  my phone"): plain BM25 favours long notes that mention the words everywhere. Returns new hit objects, sorted.
  *  Tuned on experiments/train-ai/recall-eval.js (hook: right note found 10/12 → 12/12). */
@@ -217,7 +259,7 @@ class Store extends EventEmitter {
     const file = this.fileOf(rec.id);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     require('./backup').snapshot(this.vault, rec.id, file); // keep the previous version
-    fs.writeFileSync(file, stringify(rec.meta, rec.body));
+    writeFileAtomic(file, stringify(rec.meta, rec.body));
     const st = fs.statSync(file);
     rec.mtime = st.mtimeMs;
     this.index(rec);
@@ -258,16 +300,22 @@ class Store extends EventEmitter {
     if (!title) throw new Error('title is required');
     const cleaned = this.clean(kind, data);
     const dir = this.dirFor(kind, cleaned.project);
-    const slug = this.freeSlug(dir, slugify(title) || kind);
-    const id = `${dir}/${slug}`;
+    const base = slugify(title) || kind;
     const defaults = kind === 'task' ? { status: 'todo', priority: 'medium' } : kind === 'project' ? { status: 'active' } : kind === 'mind' ? { section: 'watch', status: 'queued' } : kind === 'skill' ? {} : { type: 'note' };
     const meta = { title, ...defaults };
     for (const [k, v] of Object.entries(cleaned)) if (v !== undefined) meta[k] = v;
     if (kind === 'task' && meta.status === 'done') meta.completed = now();
     meta.created = meta.updated = now();
-    const rec = { id, kind, slug, meta, body: data.body ? String(data.body) : '', ctime: Date.now() };
-    if (kind === 'project') this.ensureProjectMemory(slug);
-    this.write(rec);
+    // Pick the file name and write it under a lock on the base name, so two processes creating the same title
+    // at once get two notes instead of one overwriting the other.
+    const rec = withFileLock(this.fileOf(`${dir}/${base}`), () => {
+      const slug = this.freeSlug(dir, base);
+      const r = { id: `${dir}/${slug}`, kind, slug, meta, body: data.body ? String(data.body) : '', ctime: Date.now() };
+      if (kind === 'project') this.ensureProjectMemory(slug);
+      this.write(r);
+      return r;
+    });
+    const id = rec.id;
     this.emit('change', { type: 'create', id, kind });
     const __created = rec;
     try { if (['task', 'note', 'project'].includes(kind)) require('./undo').record(this.vault, { op: 'create', kind, itemId: __created.id, summary: `Created ${kind} "${__created.title}"` }); } catch { /* optional */ }
@@ -323,10 +371,12 @@ class Store extends EventEmitter {
 
   /** The record as it is on disk now: if another process (dashboard, an agent's MCP server, a hook, Obsidian)
    *  changed the file since this process loaded it, reload it first, so an update never overwrites their edit. */
-  fresh(rec) {
+  fresh(rec, { force = false } = {}) {
     let st;
     try { st = fs.statSync(this.fileOf(rec.id)); } catch { return rec; }
-    if (st.mtimeMs === rec.mtime) return rec;
+    // Under a write lock always re-read: Windows file times are coarse, so two writes in the same tick can share an
+    // mtime and a stale copy would look current (the reliability stress test lost 1 line in 800 that way).
+    if (!force && st.mtimeMs === rec.mtime) return rec;
     try {
       const { meta, body } = parse(fs.readFileSync(this.fileOf(rec.id), 'utf8'));
       const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body, mtime: st.mtimeMs };
@@ -336,8 +386,20 @@ class Store extends EventEmitter {
     } catch { return rec; }
   }
 
-  update(ref, patch = {}) {
-    const rec = this.fresh(this.must(ref)); // reload first if another process changed the file (no lost edits)
+  /** Update under a cross-process lock: reload → change → atomic write, so concurrent writers never lose an edit.
+   *  `opts.ifUpdated` (the `updated` value the caller last read) turns on an explicit revision check: if the item
+   *  changed since, nothing is written and a conflict error says so (for whole-content replacements). */
+  update(ref, patch = {}, opts = {}) {
+    const first = this.must(ref);
+    return withFileLock(this.fileOf(first.id), () => this.updateLocked(first.id, patch, opts));
+  }
+
+  updateLocked(ref, patch = {}, opts = {}) {
+    const rec = this.fresh(this.must(ref), { force: true }); // re-read from disk under the lock (no lost edits)
+    if (opts.ifUpdated && String(rec.meta.updated || '') !== String(opts.ifUpdated)) {
+      const e = new Error(`Conflict: "${rec.meta.title || rec.id}" was changed (updated ${rec.meta.updated}) after the version you read (${opts.ifUpdated}). Read it again, merge your change, and retry.`);
+      e.code = 'CONFLICT'; e.current = rec.meta.updated; throw e;
+    }
     const origId = rec.id;
     let before = null; try { if (['task', 'note', 'project'].includes(rec.kind)) before = fs.readFileSync(this.fileOf(rec.id), 'utf8'); } catch { /* new */ }
     if (patch.title !== undefined) {
@@ -614,4 +676,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, ENUMS, slugify, tokenize, titleBoost };
+module.exports = { Store, ENUMS, slugify, tokenize, titleBoost, writeFileAtomic };

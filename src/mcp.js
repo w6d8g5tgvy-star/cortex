@@ -193,15 +193,16 @@ function buildTools(store) {
           id: str('Task id or title'), title: str('New title'), status: str('Status', { enum: ENUMS.task.status }), priority: str('Priority', { enum: ENUMS.task.priority }),
           project: str('Move to project'), assignee: str('Assignee'), due: str('Due date YYYY-MM-DD'), tags: tagsProp,
           description: str('Replace the description'), append_note: str('Append a timestamped progress note'),
+          if_updated: str('Optional: the `updated` value you read; if the task changed since, nothing is written (conflict)'),
         },
       },
       run: (a, ctx) => {
-        const { id, description, append_note, ...rest } = a;
+        const { id, description, append_note, if_updated, ...rest } = a;
         const patch = { ...rest, ...modelStamp(ctx) };
         if (description !== undefined) patch.body = description;
         if (append_note) patch.append = `**${new Date().toISOString().slice(0, 16).replace('T', ' ')} · ${ctx.agent}${ctx.model ? ` (${ctx.model})` : ''}:** ${append_note}`;
         const before = store.must(id).meta.status;
-        let r = store.update(id, patch);
+        let r = store.update(id, patch, { ifUpdated: if_updated });
         if (a.status === 'done' && before !== 'done' && r && r.kind === 'task') { try { require('./orchestra').requestVerification(store, r, ctx.agent); } catch { /* optional */ } }
         if (a.status === 'done' && before !== 'done' && r && r.kind === 'task') {
           try {
@@ -269,13 +270,14 @@ function buildTools(store) {
         properties: {
           id: str('Note id or title'), append: str('Markdown to append'), content: str('Replace the entire content'), title: str('New title'),
           type: str('Type', { enum: ENUMS.note.type }), project: str('Project slug or title'), tags: tagsProp, pinned: { type: 'boolean' },
+          if_updated: str('Optional: the `updated` value you read. If the note changed since, nothing is written and you get a conflict to merge (use with content).'),
         },
       },
       run: (a, ctx) => {
-        const { id, content, ...rest } = a;
+        const { id, content, if_updated, ...rest } = a;
         const patch = { ...rest, updated_by: ctx.agent };
         if (content !== undefined) patch.body = content;
-        const r = store.update(id, patch);
+        const r = store.update(id, patch, { ifUpdated: if_updated });
         log(ctx, 'memory.update', `Updated "${r.title}"${a.append ? ' (appended)' : ''}`, r);
         return { id: r.id, title: r.title, updated: r.updated };
       },

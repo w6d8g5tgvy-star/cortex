@@ -1,0 +1,70 @@
+'use strict';
+// Vault reliability: concurrent writers in separate processes lose nothing, writes are atomic, revision checks
+// report conflicts instead of overwriting, and same-title creates never collide. (Reliability brief A.)
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { Store } = require('../src/store');
+const { createMcp } = require('../src/mcp');
+
+let passed = 0;
+const ok = (n) => { passed++; console.log('  ✓', n); };
+const CHILD = `
+const { Store } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'store'))});
+const [vault, mode, arg, tag, n] = process.argv.slice(1);
+const s = new Store(vault); let failed = 0;
+for (let i = 0; i < Number(n); i++) {
+  try { s.scan(false); if (mode === 'append') s.update(arg, { append: 'line ' + tag + '-' + i }); else s.create('note', { title: arg, body: tag + '-' + i }); } catch (e) { failed++; }
+}
+process.stdout.write(String(failed));`;
+const run = (vault, mode, arg, tag, n) => new Promise((res) => { let o = ''; const c = spawn(process.execPath, ['-e', CHILD, vault, mode, arg, tag, String(n)], { stdio: ['ignore', 'pipe', 'inherit'] }); c.stdout.on('data', (d) => { o += d; }); c.on('exit', () => res(Number(o) || 0)); });
+
+(async () => {
+  const v = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-rel-test-'));
+  const s = new Store(v);
+  const note = s.create('note', { title: 'Shared log', body: 'start' });
+
+  // 4 processes × 25 appends to ONE note
+  const failed = (await Promise.all([0, 1, 2, 3].map((p) => run(v, 'append', note.id, 'p' + p, 25)))).reduce((a, b) => a + b, 0);
+  const body = new Store(v).get(note.id).body;
+  assert.strictEqual(failed, 0, 'no write refused');
+  assert.strictEqual((body.match(/^line p\d-\d+$/gm) || []).length, 100, 'all 100 lines present');
+  ok('4 processes appending to one note at once lose nothing (was: most lines lost)');
+
+  // same title created by 3 processes at once → 30 distinct notes
+  await Promise.all([0, 1, 2].map((p) => run(v, 'create', 'Same title', 'c' + p, 10)));
+  const same = new Store(v).list('note', {}).filter((r) => r.title === 'Same title');
+  assert.strictEqual(same.length, 30, `30 distinct notes (got ${same.length})`);
+  assert.strictEqual(new Set(same.map((r) => r.body.trim())).size, 30, 'none overwritten');
+  ok('same-title notes created by several processes at once never overwrite each other');
+
+  // atomic: no temp or lock files left behind, and a write never leaves a partial file
+  const leftovers = []; (function w(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) w(p); else if (/\.(tmp|lock)$/.test(e.name)) leftovers.push(e.name); } })(path.join(v, 'notes'));
+  assert.deepStrictEqual(leftovers, []);
+  ok('writes go through a temp file + rename; no temp or lock files are left behind');
+
+  // revision check: a stale whole-content replace is refused with a conflict, a fresh one works
+  const s2 = new Store(v);
+  const read = s2.get(note.id).meta.updated;
+  await new Promise((r) => setTimeout(r, 15));
+  new Store(v).update(note.id, { append: 'someone else edited' });
+  assert.throws(() => s2.update(note.id, { body: 'my stale full replacement' }, { ifUpdated: read }), (e) => e.code === 'CONFLICT' && /changed/.test(e.message));
+  assert.ok(new Store(v).get(note.id).body.includes('someone else edited'), 'the other edit survived');
+  const now = new Store(v).get(note.id).meta.updated;
+  assert.ok(s2.update(note.id, { body: 'merged replacement' }, { ifUpdated: now }));
+  const upd = createMcp(new Store(v)).tools.find((t) => t.name === 'memory_update');
+  assert.throws(() => upd.run({ id: note.id, content: 'x', if_updated: read }, { agent: 't' }), /Conflict/);
+  ok('if_updated (store and memory_update): a stale replacement is refused as a conflict instead of overwriting');
+
+  // a stale lock left by a crashed process doesn't block writes forever
+  const lock = path.join(v, 'notes', '.shared-log.md.lock');
+  fs.writeFileSync(lock, '99999'); const old = new Date(Date.now() - 60000); fs.utimesSync(lock, old, old);
+  assert.ok(new Store(v).update(note.id, { append: 'after stale lock' }));
+  ok('a lock left behind by a crashed process is cleared, so writes continue');
+
+  fs.rmSync(v, { recursive: true, force: true });
+  console.log(`All ${passed} reliability checks passed.`);
+  process.exit(0);
+})().catch((e) => { console.error('FAILED:', e); process.exit(1); });
