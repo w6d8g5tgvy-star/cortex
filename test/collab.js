@@ -100,5 +100,40 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=test', '-c',
     ok('team_create/team_tick/team_status on the same project: 2 ready tasks planned for 2 slots, dependent task held, nothing launched');
   }
 
+  // 3. The real server: Team page served, its APIs mounted, approval and stop work from this computer.
+  {
+    const settings = require('../src/settings');
+    const v = tmp('cortex-collab-srv-'); const s = new Store(v);
+    const code = tmp('cortex-collab-code-'); s.create('project', { title: 'Shop', folder: code });
+    // agents OFF: the server's team loop must never start a real AI agent from a test
+    settings.save(v, { ...settings.load(v), agents: { ...settings.load(v).agents, enabled: false, folders: [] } });
+    const run = require('../src/team').createRun(s, { project: 'shop', workers: 1, tasks: [{ title: 'Cart totals' }] });
+    const port = 41000 + Math.floor(Math.random() * 1000);
+    const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore', windowsHide: true });
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      for (let i = 0; i < 100; i++) { try { await fetch(base + '/api/health'); break; } catch { await new Promise((r) => setTimeout(r, 150)); } }
+      const page = await fetch(base + '/'); const html = await page.text();
+      assert(/collab-ui\.js/.test(html), 'Team page script included');
+      assert.strictEqual((await fetch(base + '/collab-ui.js')).status, 200);
+      const post = async (p, b) => { const x = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: x.status, j: await x.json() }; };
+      let r = await post('/api/projectfiles/put', { project: 'shop', path: 'notes.txt', content: Buffer.from('hello').toString('base64') });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+      r = await post('/api/projectfiles/put', { project: 'shop', path: 'notes.txt', content: Buffer.from('stale').toString('base64'), base_revision: 0 });
+      assert.strictEqual(r.status, 409, 'stale upload is a conflict: ' + JSON.stringify(r.j));
+      const list = await (await fetch(base + '/api/projectfiles?project=shop')).json();
+      assert.strictEqual(list.files.length, 1);
+      const runs = await (await fetch(base + '/api/team/runs')).json();
+      assert.strictEqual(runs.runs.length, 1); assert.strictEqual(runs.runs[0].approved, false);
+      r = await post('/api/team/approve', { id: run.runId, permission: 'bypassPermissions' });
+      assert.strictEqual(r.status, 400, 'no bypass for team runs');
+      r = await post('/api/team/approve', { id: run.runId, model: 'sonnet' });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+      r = await post('/api/team/stop', { id: run.runId });
+      assert.strictEqual(r.status, 200); assert.strictEqual(r.j.stopped, true);
+      ok('server: Team page served; /api/projectfiles (409 on stale upload), /api/team/runs, approve (bypass refused) and stop work');
+    } finally { srv.kill(); }
+  }
+
   console.log(`\nAll ${passed} collaboration checks passed.`);
 })().catch((e) => { console.error('FAILED:', e && e.stack || e); process.exit(1); });

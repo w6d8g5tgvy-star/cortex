@@ -576,6 +576,8 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     const local = isLocal(req) || (HOSTED && (() => { const d = deviceFor(req, u); return !!(d && d.owner); })());
     const json = async () => { const t = await readBody(req); return t ? JSON.parse(t) : {}; };
     const agent = local ? 'you' : 'you (phone)';
+    // shared project files + agent workspaces (Team page); collab-api reads the body itself
+    if (p.startsWith('/api/projectfiles') || p.startsWith('/api/workspaces')) { if (await require('./collab-api').handle(req, res, { store, vault, local, agent, u, folderAllowed: (root) => agents.folderAllowed(root, conf().agents.folders) })) return; }
     // AI team runs: approving (launches real agents) and stopping need this computer or an owner device
     { const d = local ? null : deviceFor(req, u); if (await require('./team-api').handle(req, res, { p, m, store, runner, send, body: json, local: local || !!(d && d.owner), agent, url: u })) return; }
     const localOnly = () => { if (!local) { send(res, 403, { error: 'This setting can only be changed on the computer running Cortex.' }); return false; } return true; };

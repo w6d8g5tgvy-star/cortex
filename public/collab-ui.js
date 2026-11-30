@@ -166,9 +166,9 @@
       ${raw(runs.map((r) => {
     const id = r.id || r.runId; const need = Array.isArray(r.needs_user) ? r.needs_user : r.needs_user ? [r.needs_user] : [];
     const done = r.finished || r.stopped;
-    return `<div class="tm-row" style="display:block"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1">${esc(r.goal || r.title || id)}</b>${r.stopped ? '<span class="chip warn">stopped</span>' : r.finished ? '<span class="chip ok">finished</span>' : ''}</div>
+    return `<div class="tm-row" style="display:block"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1">${esc(r.goal || r.title || (Array.isArray(r.tasks) && r.tasks.length ? r.tasks.slice(0, 3).map((t) => t.title).join(' · ') + (r.tasks.length > 3 ? ` +${r.tasks.length - 3} more` : '') : id))}</b>${r.stopped ? '<span class="chip warn">stopped</span>' : r.finished ? '<span class="chip ok">finished</span>' : ''}</div>
       <div class="tm-pills"><span class="chip">${num(count(r.running))} running</span><span class="chip">${num(count(r.queued))} waiting</span><span class="chip ${count(r.blocked) ? 'warn' : ''}">${num(count(r.blocked))} blocked</span><span class="chip ok">${num(count(r.done))} done</span></div>
-      ${need.length ? `<div class="tm-need"><b>Needs you:</b><ul style="margin:4px 0 0 18px;padding:0">${need.map((n) => `<li>${esc(typeof n === 'string' ? n : n.question || n.title || JSON.stringify(n))}</li>`).join('')}</ul></div>` : ''}
+      ${need.length ? `<div class="tm-need"><b>Needs you:</b><ul style="margin:4px 0 0 18px;padding:0">${need.map((n) => `<li>${esc(typeof n === 'string' ? n : n.why || n.question || n.title || JSON.stringify(n))}</li>`).join('')}</ul></div>` : ''}
       ${done ? '' : `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${r.approved === true ? '' : `<button class="btn sm primary" data-ap="${esc(id)}">Approve and start</button>`}<button class="btn sm stop" data-st="${esc(id)}">Stop</button></div>`}</div>`;
   }).join('')) || '<div class="small muted">No AI team runs for this project.</div>'}`;
     const out = $$(box, '#tm-runout');
