@@ -153,7 +153,7 @@ function tick(store, runId, opts = {}) {
       ts.status = 'running'; s.task = ts.id; s.last_beat = at; ts.attempts.push({ slot: s.slot, session: s.session, at }); run.runs++;
       save(vault, run); // persisted BEFORE launching: a crash can lose a launch but never repeat one
       const t = store.get(ts.id);
-      try { opts.launch({ task: { id: ts.id, title: ts.title, body: t ? t.body : '', project: run.project }, slot: s.slot, session: s.session }); out.launched.push({ taskId: ts.id, slot: s.slot, session: s.session }); } catch (e) { failTask(store, run, ts, s.slot, `launch failed: ${e.message}`, at); }
+      try { const lr = opts.launch({ task: { id: ts.id, title: ts.title, body: t ? t.body : '', project: run.project }, slot: s.slot, session: s.session }); if (lr && lr.job) ts.attempts[ts.attempts.length - 1].job = lr.job; /* runner job id, used to notice a worker that exited silently */ out.launched.push({ taskId: ts.id, slot: s.slot, session: s.session }); } catch (e) { failTask(store, run, ts, s.slot, `launch failed: ${e.message}`, at); }
     }
     if (dry) { out.wouldLaunch = want.map((w) => ({ taskId: w.ts.id, title: w.ts.title, slot: w.s.slot, session: w.s.session })); return out; }
     // budget reached with work still queued: stop launching and say what is left
@@ -209,4 +209,15 @@ function status(store, runId) {
   };
 }
 
-module.exports = { createRun, tick, report, heartbeat, stopRun, status, MAX_WORKERS, MAX_RETRIES };
+/** All runs (raw state) in the vault, newest first. */
+function list(store) {
+  let names = []; try { names = fs.readdirSync(dir(store.vault)); } catch { /* none yet */ }
+  return names.filter((n) => n.endsWith('.json')).map((n) => { try { return JSON.parse(fs.readFileSync(path.join(dir(store.vault), n), 'utf8')); } catch { return null; } }).filter(Boolean).sort((a, b) => b.started - a.started);
+}
+/** Change a run's raw state under its lock (used by the launcher for approval; fn may mutate and returns a value). */
+function update(store, runId, fn) {
+  return withRunLock(store.vault, runId, () => { const run = load(store.vault, runId); const r = fn(run); save(store.vault, run); return r; });
+}
+const get = (store, runId) => load(store.vault, runId);
+
+module.exports = { list, update, get, createRun, tick, report, heartbeat, stopRun, status, MAX_WORKERS, MAX_RETRIES };
