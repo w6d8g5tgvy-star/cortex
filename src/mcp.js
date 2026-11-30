@@ -71,8 +71,8 @@ function buildTools(store) {
           .map((h) => ({ id: h.rec.id, title: h.rec.title, passage: store.passage(h.rec, a.goal, 650) || h.snippet })) : null;
         const f = project ? { project } : {};
         const ins = brief.instructionsFor(store, project);
-        const inbox = agents.claimInbox(store.vault, ctx.agent);
-        const replies = agents.takeReplies(store.vault, ctx.agent);
+        const inbox = agents.claimInbox(store.vault, ctx.agent, 5, ctx.sessionId);
+        const replies = agents.takeReplies(store.vault, ctx.agent, 10, ctx.sessionId);
         const others = agents.peers(store, { hours: 6, self: ctx.agent }).filter((p) => !p.you).slice(0, 8);
         // Lean by design: this is loaded at the start of most sessions, so every field costs tokens each time.
         // Full rules arrive with the server instructions at connect; whole notes are one memory_get away.
@@ -84,7 +84,7 @@ function buildTools(store) {
         return {
           ...(relevant ? { relevant_memories: relevant.length ? relevant : 'Nothing in Cortex memory matches this goal yet.' } : {}),
           cortex_version: VERSION,
-          you_are: ctx.agent,
+          you_are: ctx.agent, your_address: agents.address(ctx.agent, ctx.sessionId),
           your_model: ctx.model || 'not reported yet: pass your model name as `model` (e.g. in live_update or task_update) so your tasks show it',
           rules: RULES_SHORT,
           user_instructions: ins.global || undefined,
@@ -373,8 +373,8 @@ function buildTools(store) {
         const text = [a.step, a.detail].filter(Boolean).join(' — ') || (a.status ? `Status: ${a.status}` : '');
         sessions.upsert(store.vault, ctx.sessionId, patch, { kind: a.status && a.status !== 'working' ? 'status' : 'step', text });
         const msgs = sessions.takeMessages(store.vault, ctx.sessionId);
-        const inbox = agents.claimInbox(store.vault, ctx.agent);
-        const replies = agents.takeReplies(store.vault, ctx.agent);
+        const inbox = agents.claimInbox(store.vault, ctx.agent, 5, ctx.sessionId);
+        const replies = agents.takeReplies(store.vault, ctx.agent, 10, ctx.sessionId);
         return {
           ok: true, session: ctx.sessionId, messages_from_user: msgs.map((m) => m.text),
           ...(inbox.fromUser.length ? { commands_from_user: inbox.fromUser } : {}),
@@ -416,9 +416,9 @@ function buildTools(store) {
       description: 'Check for messages and commands the user sent you from the Cortex dashboard or their phone, messages other AI agents sent you, and replies to messages you sent.',
       inputSchema: { type: 'object', properties: {} },
       run: (a, ctx) => {
-        const inbox = agents.claimInbox(store.vault, ctx.agent);
+        const inbox = agents.claimInbox(store.vault, ctx.agent, 5, ctx.sessionId);
         const msgs = sessions.get(store.vault, ctx.sessionId) ? sessions.takeMessages(store.vault, ctx.sessionId).map((m) => ({ text: m.text, sent: m.ts })) : [];
-        return { messages_from_user: msgs, commands_from_user: inbox.fromUser, messages_from_agents: inbox.fromAgents, replies_from_agents: agents.takeReplies(store.vault, ctx.agent) };
+        return { messages_from_user: msgs, commands_from_user: inbox.fromUser, messages_from_agents: inbox.fromAgents, replies_from_agents: agents.takeReplies(store.vault, ctx.agent, 10, ctx.sessionId) };
       },
     },
     // ---------------- agent to agent ----------------
@@ -428,7 +428,7 @@ function buildTools(store) {
       inputSchema: {
         type: 'object', required: ['to', 'message'],
         properties: {
-          to: str('Who should get it: "claude" (any Claude app), "codex" / "openai" (Codex or ChatGPT), an exact agent name from agent_list, or "any"'),
+          to: str('Who should get it: an exact address from agent_list ("name@session": only that session; use it when several sessions share a name), an exact agent name (only agents with that name), "claude" (any Claude app), "codex" / "openai" (Codex or ChatGPT), or "any"'),
           message: str('What you need or want them to know. Be self-contained: they do not see your conversation.'),
           kind: str('request (default): they should do something and reply · handoff: they take over a task · info: just so they know', { enum: ['request', 'handoff', 'info'] }),
           project: str('Project slug or title it is about'),
@@ -443,7 +443,7 @@ function buildTools(store) {
         const t = a.task ? store.must(a.task) : null;
         const project = a.project ? store.resolveProject(a.project) : t ? t.meta.project : undefined;
         const kind = a.kind || 'request';
-        const c = agents.createCommand(store.vault, { text: a.message, target: to, project, from: ctx.agent, kind, task: t ? t.id : undefined, replyTo: a.reply_to });
+        const c = agents.createCommand(store.vault, { text: a.message, target: to, project, from: ctx.agent, fromSession: ctx.sessionId, kind, task: t ? t.id : undefined, replyTo: a.reply_to });
         if (t) {
           const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
           store.update(t.id, { ...(kind === 'handoff' ? { assignee: to } : {}), append: `**${stamp} · ${ctx.agent} → ${to} (${kind}, ${c.id}):** ${String(a.message).slice(0, 500)}` });
@@ -466,7 +466,7 @@ function buildTools(store) {
       name: 'agent_list',
       description: 'See which AI agents have been working with Cortex recently (newest first), what each is doing now, and the state of the messages you sent them.',
       inputSchema: { type: 'object', properties: { hours: { type: 'number', description: 'Look back this many hours (default 72)' } } },
-      run: (a, ctx) => ({ you_are: ctx.agent, agents: agents.peers(store, { hours: Number(a.hours) || 72, self: ctx.agent }), messages_you_sent: agents.sentBy(store.vault, ctx.agent) }),
+      run: (a, ctx) => ({ you_are: ctx.agent, your_address: agents.address(ctx.agent, ctx.sessionId), agents: agents.peers(store, { hours: Number(a.hours) || 72, self: ctx.agent }), messages_you_sent: agents.sentBy(store.vault, ctx.agent) }),
     },
     {
       name: 'command_complete',

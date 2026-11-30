@@ -21,11 +21,13 @@ function writeAtomic(f, obj) { const tmp = `${f}.${process.pid}.tmp`; fs.writeFi
 
 // ---------------- command queue ----------------
 // `kind` and `task`/`replyTo` are set when one agent messages another (agent_send): request, handoff or info.
-function createCommand(vault, { text, target, project, from, kind, task, replyTo }) {
+// `fromSession` is the sender's own session (MCP session id or Claude Code session): it is never delivered its own
+// message, and replies go back to exactly that session, not to whichever session shares its name.
+function createCommand(vault, { text, target, project, from, kind, task, replyTo, fromSession }) {
   text = String(text || '').trim();
   if (!text) throw new Error('The instruction is empty');
   fs.mkdirSync(cmdDir(vault), { recursive: true });
-  const cmd = { id: 'cmd-' + crypto.randomBytes(5).toString('hex'), ts: now(), target: String(target || 'any').trim() || 'any', text: text.slice(0, 8000), project: project || undefined, from: from || 'you', kind: kind || undefined, task: task || undefined, replyTo: replyTo || undefined, status: 'pending' };
+  const cmd = { id: 'cmd-' + crypto.randomBytes(5).toString('hex'), ts: now(), target: String(target || 'any').trim() || 'any', text: text.slice(0, 8000), project: project || undefined, from: from || 'you', fromSession: fromSession || undefined, kind: kind || undefined, task: task || undefined, replyTo: replyTo || undefined, status: 'pending' };
   writeAtomic(path.join(cmdDir(vault), cmd.id + '.json'), cmd);
   return cmd;
 }
@@ -37,7 +39,6 @@ function listCommands(vault, { limit = 100 } = {}) {
 }
 
 // Agents identify themselves differently (claude.ai checks in as "AnthropicClaudeAI", Claude Code as "claude-code"…).
-// Commands match by family, so "send to Claude" reaches whichever Claude app checks in next.
 function family(name) {
   const n = String(name || '').toLowerCase();
   if (/anthropic|claude/.test(n)) return 'claude';
@@ -45,22 +46,36 @@ function family(name) {
   if (/cursor/.test(n)) return 'cursor';
   return n;
 }
-const matches = (target, agent) => {
-  const t = String(target || 'any').toLowerCase();
+// Targets, most exact first:
+//  - an address "name@session" (or a bare session id) → only that session;
+//  - a family word ("claude", "openai", "codex", "chatgpt", "cursor") → any agent of that family;
+//  - any other name → only agents with exactly that name. (Before: "claude-code" family-matched every Claude app,
+//    so a message meant for the cloud Claude Code session was delivered to the desktop chat instead.)
+//  - "any" → anyone.
+const FAMILY_WORDS = new Set(['claude', 'anthropic', 'openai', 'chatgpt', 'gpt', 'codex', 'cursor']);
+const address = (agent, session) => (session ? `${agent}@${session}` : String(agent || ''));
+// `loose`: commands from the USER (dashboard/phone) keep family matching for names too: picking "AnthropicClaudeAI"
+// in the dashboard means "a Claude", whichever checks in first. Agent-to-agent messages are exact.
+const matches = (target, agent, session, loose = false) => {
+  const t = String(target || 'any').trim().toLowerCase();
+  const a = String(agent || '').toLowerCase();
   if (t === 'any') return true;
-  if (t === String(agent || '').toLowerCase()) return true;
-  return family(t) === family(agent);
+  if (t.includes('@')) { const [tn, ts] = t.split('@'); return !!session && ts === String(session).toLowerCase() && (!tn || tn === a); }
+  if (session && t === String(session).toLowerCase()) return true;
+  if (FAMILY_WORDS.has(t) || loose) return t === a || family(t) === family(a);
+  return t === a;
 };
 
-/** Claim pending commands for this agent (each command goes to exactly one agent). */
-function claimCommands(vault, agent, max = 5) {
+/** Claim pending commands for this agent/session (each command goes to exactly one session). */
+function claimCommands(vault, agent, max = 5, session) {
   const out = [];
   for (const c of listCommands(vault).reverse()) {
     if (out.length >= max) break;
-    if (c.status !== 'pending' || !matches(c.target, agent)) continue;
-    if (String(c.from || '').toLowerCase() === String(agent || '').toLowerCase()) continue; // never deliver an agent its own message
+    if (c.status !== 'pending' || !matches(c.target, agent, session, /^you\b/i.test(String(c.from || 'you')))) continue;
+    if (c.fromSession && session && c.fromSession === session) continue; // never deliver a session its own message
+    if (!c.fromSession && String(c.from || '').toLowerCase() === String(agent || '').toLowerCase()) continue; // older messages: by name
     try { fs.closeSync(fs.openSync(path.join(cmdDir(vault), c.id + '.claim'), 'wx')); } catch { continue; }
-    const taken = { ...c, status: 'taken', takenBy: agent, takenAt: now() };
+    const taken = { ...c, status: 'taken', takenBy: agent, takenBySession: session || undefined, takenAt: now() };
     writeAtomic(path.join(cmdDir(vault), c.id + '.json'), taken);
     out.push(taken);
   }
@@ -86,8 +101,8 @@ const fromUser = (c) => /^you\b/i.test(String(c.from || 'you'));
 const commandView = (c) => ({ id: c.id, instruction: c.text, project: c.project, from: c.from, sent: c.ts, ...(c.kind ? { kind: c.kind } : {}), ...(c.task ? { task: c.task } : {}), ...(c.replyTo ? { reply_to: c.replyTo } : {}) });
 
 /** Claim waiting commands and split them: from the user (dashboard/phone) vs from other agents (agent_send). */
-function claimInbox(vault, agent, max = 5) {
-  const all = claimCommands(vault, agent, max);
+function claimInbox(vault, agent, max = 5, session) {
+  const all = claimCommands(vault, agent, max, session);
   return { fromUser: all.filter(fromUser).map(commandView), fromAgents: all.filter((c) => !fromUser(c)).map(commandView) };
 }
 
@@ -95,14 +110,16 @@ function claimInbox(vault, agent, max = 5) {
  * Results of messages this agent sent to other agents that have since been completed. Each reply is
  * delivered once (marked replyDelivered), so the sender learns the outcome without polling the dashboard.
  */
-function takeReplies(vault, agent, max = 10) {
+function takeReplies(vault, agent, max = 10, session) {
   const me = String(agent || '').toLowerCase();
   const out = [];
   for (const c of listCommands(vault, { limit: 500 }).reverse()) {
     if (out.length >= max) break;
-    if (String(c.from || '').toLowerCase() !== me || c.replyDelivered || !['done', 'failed'].includes(c.status)) continue;
+    // a reply goes back to the exact session that sent the message (messages from before sessions were recorded: by name)
+    const mine = c.fromSession ? (session ? c.fromSession === session : false) : String(c.from || '').toLowerCase() === me;
+    if (!mine || c.replyDelivered || !['done', 'failed'].includes(c.status)) continue;
     writeAtomic(path.join(cmdDir(vault), c.id + '.json'), { ...c, replyDelivered: now() });
-    out.push({ id: c.id, to: c.target, answered_by: c.takenBy, status: c.status, your_message: c.text.slice(0, 300), result: c.result, task: c.task, finished: c.doneAt });
+    out.push({ id: c.id, to: c.target, answered_by: c.takenBy, answered_by_address: c.takenBySession ? address(c.takenBy, c.takenBySession) : undefined, status: c.status, your_message: c.text.slice(0, 300), result: c.result, task: c.task, finished: c.doneAt });
   }
   return out;
 }
@@ -132,9 +149,12 @@ function peers(store, { hours = 72, self } = {}) {
   };
   for (const a of store.recentActivity({ limit: 400 }) || []) { const p = see(a.agent, a.ts, a.project ? { project: a.project } : {}); if (p) p.actions++; }
   for (const s of sessions.list(store.vault) || []) {
-    see(s.agent, s.updated || s.started, { live: s.status, step: s.step, project: s.project || undefined, session: s.id });
+    const p = see(s.agent, s.updated || s.started, { live: s.status, step: s.step, project: s.project || undefined, session: s.id });
+    // several sessions can share a name (a desktop and a cloud Claude Code are both "claude-code"): list each with
+    // its exact address, so a message can be sent to the right one
+    if (p && (Date.parse(s.updated || s.started) || 0) >= since) (p.sessions = p.sessions || []).push({ address: address(s.agent, s.id), live: s.status, step: s.step, project: s.project || undefined, last_seen: s.updated || s.started });
   }
-  return [...byName.values()].map((p) => ({ ...p, you: self && p.agent.toLowerCase() === String(self).toLowerCase() ? true : undefined }))
+  return [...byName.values()].map((p) => ({ ...p, sessions: p.sessions ? p.sessions.sort((a, b) => (a.last_seen < b.last_seen ? 1 : -1)).slice(0, 6) : undefined, you: self && p.agent.toLowerCase() === String(self).toLowerCase() ? true : undefined }))
     .sort((a, b) => (a.last_seen < b.last_seen ? 1 : -1));
 }
 
@@ -442,4 +462,4 @@ function pickAgent(projectMeta, tool, model) {
   return { tool: t, model: cleanModel(m) };
 }
 
-module.exports = { MODELS, cleanModel, pickAgent, family, createCommand, listCommands, claimCommands, claimInbox, takeReplies, sentBy, peers, completeCommand, deleteCommand, commandView, AgentRunner, folderAllowed, TOOLS };
+module.exports = { MODELS, cleanModel, pickAgent, family, address, matches, createCommand, listCommands, claimCommands, claimInbox, takeReplies, sentBy, peers, completeCommand, deleteCommand, commandView, AgentRunner, folderAllowed, TOOLS };

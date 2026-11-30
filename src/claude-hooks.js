@@ -131,11 +131,11 @@ function describeTool(name, input = {}) {
   }
 }
 
-function commandsText(vault) {
+function commandsText(vault, session) {
   try {
     const agents = require('./agents');
-    const { fromUser, fromAgents } = agents.claimInbox(vault, 'claude-code');
-    const replies = agents.takeReplies(vault, 'claude-code');
+    const { fromUser, fromAgents } = agents.claimInbox(vault, 'claude-code', 5, session);
+    const replies = agents.takeReplies(vault, 'claude-code', 10, session);
     const line = (c) => `- [${c.id}]${c.project ? ` (project ${c.project})` : ''}${c.task ? ` (task ${c.task})` : ''} ${c.instruction}`;
     const out = [];
     if (fromUser.length) out.push('The user sent you these commands through Cortex. Do them now (unless the user says otherwise), then report each one with command_complete (id + result):\n' + fromUser.map(line).join('\n'));
@@ -336,7 +336,7 @@ async function runHook(input, vault) {
   if (ev === 'SessionStart') {
     const ctx = sessionContext(vault, input.cwd, input.source);
     sessions.upsert(vault, id, { ...base, project: ctx.project, ...(model ? { model } : {}), ...(existing ? {} : { title: `Claude Code in ${where}`, status: 'waiting', step: 'Session started' }) }, { kind: 'status', text: `Session ${input.source || 'started'}${ctx.project ? ` · project ${ctx.project}` : ''} · Cortex brief loaded` });
-    const cmds = commandsText(vault);
+    const cmds = commandsText(vault, id);
     return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: (cmds ? cmds + '\n\n' : '') + ctx.text } };
   }
   if (ev === 'UserPromptSubmit') {
@@ -352,7 +352,7 @@ async function runHook(input, vault) {
     } catch { /* recall is best effort */ }
     const msgs = sessions.takeMessages(vault, id);
     if (msgs.length) parts.push(formatMessages(msgs));
-    const cmds = commandsText(vault);
+    const cmds = commandsText(vault, id);
     if (cmds) parts.push(cmds);
     return parts.length ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: parts.join('\n\n') } } : null;
   }
