@@ -134,11 +134,14 @@ function fakeAzure() {
     ok('computers: two-way sync with the cloud Cortex; first sync uploads the vault; deletions follow; edits on both sides keep both');
 
     // restart: everything comes back from Cosmos
+    // Windows can't deliver SIGTERM (kill ends the process at once, so the final save can't run): wait until the
+    // hosted Cortex reports a completed save that includes the latest changes, then stop it. On Linux this is instant.
+    { const lastChangeAt = Date.now(); const t0 = Date.now(); let ok2 = false; while (Date.now() - t0 < 20000) { const hz = await (await fetch(base + '/healthz')).json(); if (hz.save && hz.save.at && Date.parse(hz.save.at) > lastChangeAt + 900) { ok2 = true; break; } await sleep(300); } assert.ok(ok2, 'the hosted Cortex saved to Cosmos DB within 20 s'); }
     h.kill('SIGTERM'); await new Promise((r) => h.on('exit', r));
     h = startHosted(path.join(T, 'h2')); logs = ''; h.stdout.on('data', (d) => { logs += d; }); h.stderr.on('data', (d) => { logs += d; });
     assert.ok(await up(), logs);
     const st3 = await (await req('/api/state', { cookie: owner })).json();
-    assert.ok(st3.tasks.some((x) => x.title === 'Saved in Cosmos') && st3.notes.some((n) => n.title === 'Years of notes'), 'tasks and notes survive a restart (fresh local disk)');
+    assert.ok(st3.tasks && st3.tasks.some((x) => x.title === 'Saved in Cosmos') && st3.notes.some((n) => n.title === 'Years of notes'), 'tasks and notes survive a restart (fresh local disk): ' + JSON.stringify(st3).slice(0, 300));
     assert.equal((await req('/api/devices/code', { method: 'POST', body: { kind: 'phone' }, cookie: owner })).status, 201, 'the owner\'s phone is still paired after the restart');
     assert.ok(![...az.docs.values()].some((d) => d.path === '.cortex/devices.json' && Buffer.from(d.data, 'base64').toString().includes('home-pc-key')), 'a computer\'s own .cortex never leaves it');
     ok('restart / redeploy: a fresh instance restores everything from Cosmos, including paired devices');

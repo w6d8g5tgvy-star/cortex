@@ -113,8 +113,12 @@ function startPersistence({ cosmos, vault, known, store, log = console.log, inte
     return busy;
   };
   const timer = setInterval(() => { run(); }, intervalMs); if (timer.unref) timer.unref();
-  let soon = null; if (store) store.on('change', () => { clearTimeout(soon); soon = setTimeout(run, 800); if (soon.unref) soon.unref(); });
-  return { flush: async () => { await busy; return run(); }, status: () => ({ ...last, error: lastError, files: Object.keys(known).length }), stop: () => clearInterval(timer) };
+  let soon = null; const quick = () => { clearTimeout(soon); soon = setTimeout(run, 800); if (soon.unref) soon.unref(); };
+  if (store) store.on('change', quick);
+  // Pairings and settings live in .cortex/ and are written outside the note store, so they used to wait for the
+  // 5 s timer: a phone paired just before a crash (or an instant kill, as on Windows) was forgotten after restart.
+  let watcher = null; try { watcher = require('fs').watch(require('path').join(vault, '.cortex'), (ev, f) => { if (f && !/\.(tmp|lock)$/.test(String(f))) quick(); }); if (watcher.unref) watcher.unref(); } catch { /* the timer still covers it */ }
+  return { flush: async () => { await busy; return run(); }, status: () => ({ ...last, error: lastError, files: Object.keys(known).length }), stop: () => { clearInterval(timer); if (watcher) watcher.close(); } };
 }
 
 module.exports = { hydrate, push, startPersistence, scan, skip, CONTAINER, PART, docId };
