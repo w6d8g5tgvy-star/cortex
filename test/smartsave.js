@@ -50,13 +50,16 @@ function mk(name, extra = {}) {
     w(proj, 'keys.txt', '-----BEGIN OPENSSH PRIVATE KEY-----\nabc'); w(proj, 'node_modules/x/i.js', 'x'); w(proj, 'dist/out.js', 'x');
     w(proj, '.gitignore', 'logs/\n*.tmp\n!keep.tmp\n'); w(proj, 'logs/a.log', 'x'); w(proj, 'a.tmp', 'x'); w(proj, 'keep.tmp', 'keep');
     const outside = path.join(T, 'outside-secret.txt'); fs.writeFileSync(outside, 'outside');
-    fs.symlinkSync(outside, path.join(proj, 'link.txt')); fs.symlinkSync(T, path.join(proj, 'linkdir'));
+    // Windows: symlinks need admin or Developer Mode; directory junctions don't (and are what users actually get).
+    let fileLink = true; try { fs.symlinkSync(outside, path.join(proj, 'link.txt')); } catch (e) { if (e.code !== 'EPERM') throw e; fileLink = false; }
+    try { fs.symlinkSync(T, path.join(proj, 'linkdir')); } catch (e) { if (e.code !== 'EPERM') throw e; fs.symlinkSync(T, path.join(proj, 'linkdir'), 'junction'); }
     const r = ss.checkpoint('priv');
     const saved = ss.repo.getSnapshot('priv', r.snapshot).files.map((f) => f.path).sort();
     assert.deepEqual(saved, ['.env.example', '.gitignore', 'app.js', 'keep.tmp']);
     const pv = ss.preview('priv');
     assert.ok(pv.skipped.some((x) => x.path === 'notes.md' && /GitHub token/.test(x.reason)));
-    assert.ok(pv.skipped.some((x) => x.path === 'link.txt' && /link/.test(x.reason)));
+    if (fileLink) assert.ok(pv.skipped.some((x) => x.path === 'link.txt' && /link/.test(x.reason)));
+    assert.ok(pv.skipped.some((x) => x.path === 'linkdir' && /link/.test(x.reason)), 'a linked folder (symlink or junction) is never followed');
     ok('never saves .env, keys, certs, credential folders, files with tokens/private keys, ignored or dependency files, or links');
   }
 
