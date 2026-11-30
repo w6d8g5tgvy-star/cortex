@@ -26,20 +26,32 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
   const mz = inst.build('mac', { hub: 'http://192.168.1.5:7777', code: 'WXYZ-9876' });
   assert.equal(mz.type, 'application/zip');
   const zf = path.join(T, 'mac.zip'); fs.writeFileSync(zf, mz.body);
-  const listing = execFileSync('unzip', ['-Z', zf]).toString();
-  assert.match(listing, /-rwxr-xr-x.*Install Cortex \(connect to main Cortex\)\.command/, 'the Mac installer stays executable inside the zip');
-  const ux = path.join(T, 'ux'); execFileSync('unzip', ['-q', zf, '-d', ux]);
-  const macScript = path.join(ux, 'Install Cortex (connect to main Cortex).command');
-  assert.equal(spawnSync('bash', ['-n', macScript]).status, 0, 'Mac script is valid bash');
+  // Read the zip in-process (no `unzip`, which Windows lacks): names, Unix permission bits and contents.
+  const zipEntries = (buf) => { const out = []; const e = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])); let p = buf.readUInt32LE(e + 16);
+    for (let i = 0; i < buf.readUInt16LE(e + 10); i++) { const method = buf.readUInt16LE(p + 10); const cs = buf.readUInt32LE(p + 20); const nl = buf.readUInt16LE(p + 28); const xl = buf.readUInt16LE(p + 30); const cl = buf.readUInt16LE(p + 32); const attr = buf.readUInt32LE(p + 38); const off = buf.readUInt32LE(p + 42);
+      const name = buf.subarray(p + 46, p + 46 + nl).toString('utf8'); const ds = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28); const comp = buf.subarray(ds, ds + cs);
+      out.push({ name, mode: attr >>> 16, data: method === 8 ? require('zlib').inflateRawSync(comp) : comp }); p += 46 + nl + xl + cl; } return out; };
+  const entries = zipEntries(fs.readFileSync(zf));
+  const mac = entries.find((x) => x.name.endsWith('Install Cortex (connect to main Cortex).command'));
+  assert.ok(mac && (mac.mode & 0o755) === 0o755, 'the Mac installer stays executable inside the zip (rwxr-xr-x)');
+  const ux = path.join(T, 'ux'); fs.mkdirSync(ux, { recursive: true });
+  const macScript = path.join(ux, 'Install Cortex (connect to main Cortex).command'); fs.writeFileSync(macScript, mac.data);
+  // bash syntax checks: bash is on PATH on Mac/Linux; on Windows use Git for Windows' bash if installed.
+  const bash = process.platform !== 'win32' ? 'bash' : ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe', path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Git', 'bin', 'bash.exe')].find((b) => fs.existsSync(b)) || (spawnSync('bash', ['-c', 'true']).status === 0 ? 'bash' : null);
+  const bashOk = (f) => (bash ? spawnSync(bash, ['-n', f]).status === 0 : true);
+  if (!bash) console.log('  (bash not found: shell-script syntax checks skipped on this computer; install Git for Windows to run them)');
+  assert.ok(bashOk(macScript), 'Mac script is valid bash');
   assert.ok(fs.readFileSync(macScript, 'utf8').includes('launchctl load'));
-  const lin = inst.build('linux', {}); const lf = path.join(T, 'l.sh'); fs.writeFileSync(lf, lin.body); assert.equal(spawnSync('bash', ['-n', lf]).status, 0);
+  const lin = inst.build('linux', {}); const lf = path.join(T, 'l.sh'); fs.writeFileSync(lf, lin.body); assert.ok(bashOk(lf));
   const repo = path.join(__dirname, '..', 'installers');
   assert.equal(fs.readFileSync(path.join(repo, 'Install Cortex.cmd'), 'utf8'), inst.build('windows', {}).body.toString(), 'installers/ in the repo match the generator (regenerate them if this fails)');
   assert.equal(fs.readFileSync(path.join(repo, 'install-cortex.sh'), 'utf8'), inst.build('linux', {}).body.toString());
   ok('installers: Windows (.cmd), Mac (.command in a zip, still executable), Linux (.sh); valid scripts; only a one-time code inside; nothing injectable');
 
   // ---------- `cortex setup` (what the installers and Setup Cortex.bat run) must work ----------
-  { const home = path.join(T, 'sethome'); const nb = path.join(T, 'nodeonly'); fs.mkdirSync(nb); fs.symlinkSync(process.execPath, path.join(nb, 'node'));
+  { const home = path.join(T, 'sethome'); const nb = path.join(T, 'nodeonly'); fs.mkdirSync(nb);
+    // a PATH with only `node` on it: a symlink elsewhere; on Windows (symlinks need admin) a node.cmd shim
+    if (process.platform === 'win32') fs.writeFileSync(path.join(nb, 'node.cmd'), `@"${process.execPath}" %*\r\n`); else fs.symlinkSync(process.execPath, path.join(nb, 'node'));
     const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'setup', '--vault', path.join(T, 'setv'), '--no-screen', '--no-autostart'], { env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData'), PATH: nb }, timeout: 60000 });
     const out = r.stdout.toString() + r.stderr.toString();
     assert.equal(r.status, 0, out); assert.match(out, /Cortex setup/); assert.match(out, /Cortex settings/); assert.ok(!/is not a function/.test(out));
@@ -47,7 +59,7 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
 
   // ---------- cloud server script + `cortex pair` ----------
   { const srvScript = path.join(__dirname, '..', 'installers', 'install-cortex-server.sh');
-    assert.equal(spawnSync('bash', ['-n', srvScript]).status, 0, 'server installer is valid bash');
+    assert.ok(bashOk(srvScript), 'server installer is valid bash');
     const txt = fs.readFileSync(srvScript, 'utf8');
     assert.ok(/systemctl enable --now cortex/.test(txt) && /tailscale funnel --bg/.test(txt) && /ssh-keygen/.test(txt) && /Allow write access/.test(txt));
     assert.ok(!/ghp_|password=/.test(txt), 'no credentials in the script');
@@ -80,6 +92,10 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
     assert.ok(script.includes(`CODE="${cc.code}"`) && script.includes(`HUB="${hubUrl}"`) && script.includes('STANDBY="1"'), 'installer carries the code and this Cortex\'s address');
     ok('server: /install and /i/<code> pages; downloads carry the code and address; wrong or phone codes refused; viewing doesn\'t use the code');
 
+    // This installs Cortex the way a LINUX machine does (autostart .desktop file, pgrep, bash): it can only run on
+    // Linux/Mac. On Windows it is skipped and says so; everything above (generation, setup, server, pairing) runs.
+    if (process.platform === 'win32') console.log('  (Linux installer end-to-end: runs on Linux/Mac only; skipped on Windows)');
+    else {
     // ---------- run the Linux installer for real (GitHub download replaced by a local copy of this repo) ----------
     const home = path.join(T, 'home'); fs.mkdirSync(home);
     const fake = path.join(T, 'bin'); fs.mkdirSync(fake);
@@ -102,6 +118,7 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
     const again = spawnSync('bash', [sf], { input: '\n', env: { ...process.env, HOME: path.join(T, 'home2'), PATH: `${fake}:${process.env.PATH}` }, timeout: 60000 });
     assert.notEqual(again.status, 0); assert.match(again.stdout.toString(), /Pairing failed/, 'the code inside works only once');
     ok('Linux installer end to end: pairs first, downloads and unpacks Cortex, starts the runner in standby mode at login, shows online; the code can\'t be reused');
+    }
   } finally { if (runnerPid) for (const p of runnerPid) { try { process.kill(p); } catch { /* gone */ } } srv.kill(); await sleep(300); fs.rmSync(T, { recursive: true, force: true }); }
   console.log(`All ${passed} installer checks passed.`);
   process.exit(0);

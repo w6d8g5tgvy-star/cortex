@@ -1,0 +1,10 @@
+# Line endings are part of what makes scripts run: bash fails on CRLF, cmd.exe wants CRLF.
+# Without this, a Windows checkout (core.autocrlf=true) turned every .sh installer into CRLF.
+# .sh/.command are stored with LF and always checked out with LF. .cmd/.bat are stored with CRLF and are never
+# converted (so the update download, a GitHub archive of the repo, keeps them CRLF too).
+*.sh       text eol=lf
+*.command  text eol=lf
+*.cmd      -text
+*.bat      -text
+*.zip      binary
+*.png      binary
