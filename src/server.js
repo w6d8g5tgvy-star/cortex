@@ -504,6 +504,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
 
   async function handleRunner(req, res, u, dev) {
     const b = req.method === 'POST' ? JSON.parse((await readBody(req)) || '{}') : {};
+    if (await require('./projectfiles-sync').handleRunner(req, res, { p: u.pathname, m: req.method, store, vault, send, body: b })) return; // shared project files (projectfiles-sync.js)
     if (u.pathname === '/api/runner/next' && req.method === 'POST') {
       const j = jobsMod.claimNext(vault, dev.id);
       if (!j) return send(res, 200, { job: null });

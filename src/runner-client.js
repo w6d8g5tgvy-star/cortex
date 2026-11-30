@@ -169,8 +169,26 @@ async function syncOnce(conf, vault, log = () => {}) {
     fs.rmSync(path.join(vault, ...r.split('/')), { force: true }); removed++;
   }
   syncSave({ vault, base: serverIdx, localBase: sb.index(vault), lastSync: Date.now() });
+  const pfs = await syncProjectFiles(conf, vault, log);
   if (up.written.length + up.removed.length + down + removed || up.conflicts.length) log(`Synced with ${conf.hub}: ${up.written.length} up, ${down} down${up.removed.length + removed ? `, ${up.removed.length + removed} deleted` : ''}${up.conflicts.length ? `; kept both versions of ${up.conflicts.length} file(s)` : ''}.`);
-  return { up: up.written.length, down, deleted: up.removed.length + removed, conflicts: up.conflicts };
+  return { up: up.written.length, down, deleted: up.removed.length + removed, conflicts: up.conflicts, projectFiles: pfs };
+}
+/** Project files are encrypted per device, so the plain-file sync skips them; converge each project with the main Cortex over its API instead. */
+async function syncProjectFiles(conf, vault, log = () => {}) {
+  const pf = require('./projectfiles'); const { remoteSide } = require('./projectfiles-sync');
+  const res = { up: 0, down: 0, conflicts: 0, errors: 0 };
+  const remote = remoteSide(conf.hub, { Authorization: 'Bearer ' + conf.token, 'X-Cortex-Platform': `${os.platform()} ${os.hostname()}`.slice(0, 40), 'X-Cortex-Version': VERSION });
+  let projects;
+  try { projects = await remote.projects(); } catch (e) { if (e.status === 401) throw e; if (e.status !== 404) { res.errors++; log(`Project files: ${e.message}`); } return res; } // 404: an older main Cortex without this feature
+  for (const project of projects) { // one failing project must not stop the others
+    try {
+      const r = await pf.syncSides(pf.localSide(vault), remote, project, { author: (conf.device && conf.device.name) || os.hostname() }); // A = this computer, B = main: "sent" is up
+      res.up += r.sent.length; res.down += r.received.length; res.conflicts += r.conflicts.length; res.errors += r.rejected.length;
+      if (r.rejected.length) log(`Project files (${project}): ${r.rejected.length} file(s) refused, e.g. ${r.rejected[0].path}: ${r.rejected[0].error}`);
+    } catch (e) { if (e.status === 401) throw e; res.errors++; log(`Project files (${project}): ${e.message}`); }
+  }
+  if (res.up + res.down + res.conflicts) log(`Project files synced with ${conf.hub}: ${res.up} up, ${res.down} down${res.conflicts ? `, kept both versions of ${res.conflicts} file(s)` : ''}.`);
+  return res;
 }
 
 async function runOne(conf, job, runner, sessions, log) {
@@ -265,4 +283,4 @@ async function start(opts, log = console.log) {
   }
 }
 
-module.exports = { start, pair, folderFor, loadConf, replicate, syncOnce, HOME, SB, _reset: () => { smart = null; }, _stopStandby: () => { if (SB.child) { try { SB.child.kill(); } catch { /* gone */ } SB.child = null; } } };
+module.exports = { start, pair, folderFor, loadConf, replicate, syncOnce, syncProjectFiles, HOME, SB, _reset: () => { smart = null; }, _stopStandby: () => { if (SB.child) { try { SB.child.kill(); } catch { /* gone */ } SB.child = null; } } };

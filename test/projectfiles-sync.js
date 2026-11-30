@@ -42,24 +42,24 @@ const E = (s) => Buffer.from(s);
     const A = mk(); const B = mk(); const P = 'sync';
     pf.put(A, P, 'x', E('1'));
     pf.put(A, P, 'doc.md', E('v1')); pf.put(A, P, 'del.md', E('to delete')); pf.put(A, P, 'edit.md', E('e1'));
-    let r = pf.syncPair(A, B, P);
+    let r = await pf.syncPair(A, B, P);
     assert.equal(r.sent.length, 4); assert.equal(r.conflicts.length, 0);
     assert.notEqual(fs.readFileSync(path.join(A, '.cortex', 'projectfiles.key'), 'utf8'), fs.readFileSync(path.join(B, '.cortex', 'projectfiles.key'), 'utf8'), 'devices use different keys');
     assert.deepEqual(hashes(A, P), hashes(B, P));
     // delete on A reaches B
     pf.remove(A, P, 'del.md', { baseRevision: 1, author: 'A' });
     let m = pf.manifest(A, P); assert.deepEqual(m['del.md'], { revision: 2, hash: null, deleted: true });
-    r = pf.syncPair(A, B, P); assert.deepEqual(r.sent, ['del.md']);
+    r = await pf.syncPair(A, B, P); assert.deepEqual(r.sent, ['del.md']);
     assert.throws(() => pf.get(B, P, 'del.md'), (e) => e.code === 'NOT_FOUND');
     assert.equal(pf.get(B, P, 'del.md', { revision: 1 }).content.toString(), 'to delete', 'history survives the synced delete');
     assert.deepEqual(hashes(A, P), hashes(B, P));
     // re-apply is idempotent
     const ents = pf.entries(A, P, ['del.md']); const before = pf.history(B, P, 'del.md').length;
     const again = pf.applyRemote(B, P, ents); assert.deepEqual(again.unchanged, ['del.md']); assert.equal(pf.history(B, P, 'del.md').length, before);
-    assert.deepEqual(pf.syncPair(A, B, P), { sent: [], received: [], conflicts: [], rejected: [] }, 'second round is a no-op');
+    assert.deepEqual(await pf.syncPair(A, B, P), { sent: [], received: [], conflicts: [], rejected: [] }, 'second round is a no-op');
     // restore on B travels back to A
     pf.restore(B, P, 'del.md', 1, { author: 'B' });
-    r = pf.syncPair(A, B, P); assert.deepEqual(r.received, ['del.md']); assert.equal(pf.get(A, P, 'del.md').content.toString(), 'to delete');
+    r = await pf.syncPair(A, B, P); assert.deepEqual(r.received, ['del.md']); assert.equal(pf.get(A, P, 'del.md').content.toString(), 'to delete');
     ok('delete on one device reaches the other (tombstone in manifest/entries), history kept, idempotent, restore syncs back');
 
     // diff semantics for tombstones
@@ -72,7 +72,7 @@ const E = (s) => Buffer.from(s);
     pf.put(A, P, 'doc.md', E('A edit'), { baseRevision: 1, author: 'A' }); pf.put(B, P, 'doc.md', E('B edit'), { baseRevision: 1, author: 'B' }); // edit vs edit
     pf.remove(A, P, 'edit.md', { baseRevision: 1, author: 'A' }); pf.put(B, P, 'edit.md', E('e2 from B'), { baseRevision: 1, author: 'B' }); // delete vs edit
     pf.remove(B, P, 'x', { baseRevision: 1 }); // delete only on B
-    r = pf.syncPair(A, B, P);
+    r = await pf.syncPair(A, B, P);
     assert.equal(r.rejected.length, 0);
     const kinds = Object.fromEntries(r.conflicts.map((c) => [c.path, c]));
     assert.equal(kinds['doc.md'].kind, 'edit-vs-edit'); assert.match(kinds['doc.md'].conflictPath, /^doc\.conflict-[a-f0-9]{8}\.md$/);
@@ -83,12 +83,12 @@ const E = (s) => Buffer.from(s);
     for (const v of [A, B]) assert.equal(pf.get(v, P, kinds['doc.md'].conflictPath).content.toString(), loser, 'losing version kept on both devices');
     for (const v of [A, B]) assert.equal(pf.get(v, P, 'edit.md').content.toString(), 'e2 from B', 'an edit is never lost to a delete');
     for (const v of [A, B]) { assert.equal(pf.get(v, P, 'only-a.md').content.toString(), 'a only'); assert.equal(pf.get(v, P, 'only-b.md').content.toString(), 'b only'); assert.throws(() => pf.get(v, P, 'x'), (e) => e.code === 'NOT_FOUND'); }
-    assert.deepEqual(pf.syncPair(A, B, P), { sent: [], received: [], conflicts: [], rejected: [] }, 'converged: the next round does nothing');
+    assert.deepEqual(await pf.syncPair(A, B, P), { sent: [], received: [], conflicts: [], rejected: [] }, 'converged: the next round does nothing');
     ok('two devices (different keys) both change files: one round converges, conflicts reported, edits beat deletes, next round is a no-op');
 
     // applyRemote alone: edit locally, remote deletes (stale) -> kept and reported
     const C = mk(); const D = mk();
-    pf.put(C, 'q', 'k.txt', E('k1')); pf.syncPair(C, D, 'q');
+    pf.put(C, 'q', 'k.txt', E('k1')); await pf.syncPair(C, D, 'q');
     pf.put(D, 'q', 'k.txt', E('k2 local edit'), { baseRevision: 1 }); pf.remove(C, 'q', 'k.txt', { baseRevision: 1 });
     const ap = pf.applyRemote(D, 'q', pf.entries(C, 'q', ['k.txt']));
     assert.equal(ap.conflicts[0].kind, 'edit-vs-delete'); assert.equal(pf.get(D, 'q', 'k.txt').content.toString(), 'k2 local edit');
