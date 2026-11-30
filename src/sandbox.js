@@ -41,7 +41,15 @@ function run(id, cmd, args = [], { timeoutMs = 120000, maxOutput = 200000, allow
   const m = load(id);
   const env = {}; for (const k of KEEP_ENV) if (process.env[k]) env[k] = process.env[k];
   env.CORTEX_SANDBOX = m.id; env.CORTEX_QUIET = '1';
-  if (!allowNetwork) Object.assign(env, { HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', NO_PROXY: '' });
+  if (!allowNetwork) {
+    // local addresses bypass the dead proxy, so dev servers inside the sandbox keep working
+    Object.assign(env, { HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1' });
+    // Node's http ignores those proxies unless told to, and older Node can't be told: preload a blocker that refuses
+    // non-local connections for any Node program (node, npm, npx) run here. Found on a real PC: http.get got out.
+    env.NODE_USE_ENV_PROXY = '1';
+    // forward slashes: NODE_OPTIONS treats backslashes as escapes, which mangled Windows paths
+    env.NODE_OPTIONS = `--require "${path.join(__dirname, 'sandbox-netblock.js').replace(/\\/g, '/')}"`;
+  }
   return new Promise((resolve) => {
     const t0 = Date.now(); let out = ''; let done = false; let timedOut = false;
     const child = spawn(cmd, args, { cwd: m.dir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
