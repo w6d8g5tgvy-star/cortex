@@ -181,7 +181,9 @@ function mcpStdio() {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pj, null, 2));
     if (broken) fs.appendFileSync(path.join(dir, 'src', 'server.js'), '\nthrow new Error("broken release");\n');
     const tgz = path.join(tmp, `cortex-${version}.tar.gz`);
-    execFileSync('tar', ['czf', tgz, '-C', path.dirname(dir), path.basename(dir)]);
+    // On Windows use the system tar: Git Bash's GNU tar (often first on PATH) reads "C:\..." as a remote host.
+    const sysTar = process.platform === 'win32' && path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    execFileSync(sysTar && fs.existsSync(sysTar) ? sysTar : 'tar', ['czf', tgz, '-C', path.dirname(dir), path.basename(dir)]);
     return tgz;
   };
   const files = { '9.0.0': release('9.0.0'), '9.1.0': release('9.1.0', true) };

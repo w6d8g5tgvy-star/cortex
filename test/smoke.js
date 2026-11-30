@@ -137,8 +137,52 @@ const tool = async (c, name, args) => {
     assert.ok(p.startsWith('## Updates\n') && p.includes('8 seconds'), p); // heading kept exactly as written
     assert.ok(st2.passage(rec, 'skills cortex-managed marker', 300).includes('.cortex-managed'));
     assert.strictEqual(st2.passage(rec, 'zebra giraffe', 300), '');
-    fs.rmSync(st2.vault, { recursive: true, force: true });
     ok('search passages: the paragraph that answers the query, with its section heading');
+    // never empty when part of the query matches; truly unknown words still give nothing
+    const loose = st2.search('decisions zebra marmalade quantum', { kind: 'note' });
+    assert.ok(loose.length && loose.every((h) => h.partial), JSON.stringify(loose.map((h) => h.rec.title)));
+    assert.deepStrictEqual(st2.search('zebra marmalade quantum', { kind: 'note' }), []);
+    fs.rmSync(st2.vault, { recursive: true, force: true });
+    ok('search falls back to partial matches (marked) instead of returning nothing');
+    // two processes, one note: an update must not overwrite the other process's newer edit
+    {
+      const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-two-'));
+      const p1 = new Store(shared);
+      const n = p1.create('note', { title: 'Shared log', body: 'line one' });
+      const p2 = new Store(shared); // a second process with its own cache
+      await new Promise((r) => setTimeout(r, 30));
+      p2.update(n.id, { append: 'line from process two' });
+      await new Promise((r) => setTimeout(r, 30));
+      p1.update(n.id, { append: 'line from process one' }); // p1's cache is stale
+      const onDisk = fs.readFileSync(path.join(shared, n.id + '.md'), 'utf8');
+      assert.ok(onDisk.includes('line one') && onDisk.includes('line from process two') && onDisk.includes('line from process one'), onDisk);
+      fs.rmSync(shared, { recursive: true, force: true });
+      ok('updates reload a note another process changed first, so neither edit is lost');
+    }
+    // memory_get: long notes come back as outline + start (or the sections for a query); short ones whole
+    {
+      const lv = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-long-'));
+      const ls = new Store(lv);
+      const big = Array.from({ length: 40 }, (_, i) => `## Day ${i}\n${'Routine work on the shop. '.repeat(20)}`).join('\n\n') + '\n\n## Deploy rules\nDeploys go out on Fridays at 10:00; roll back with make rollback.';
+      const longNote = ls.create('note', { title: 'Shop history', body: big });
+      const shortNote = ls.create('note', { title: 'Short', body: 'Just a short note.' });
+      const get = require('../src/mcp').createMcp(ls).tools.find((t) => t.name === 'memory_get');
+      const d = get.run({ id: longNote.id }, {});
+      assert.ok(d.body.length < 3100 && d.outline.includes('## Deploy rules') && /Long note/.test(d.note));
+      const q = get.run({ id: longNote.id, query: 'when do deploys go out, rollback' }, {});
+      assert.ok(q.matching_sections.includes('Fridays at 10:00') && q.body === undefined, JSON.stringify(q).slice(0, 300));
+      assert.strictEqual(get.run({ id: longNote.id, full: true }, {}).body, ls.get(longNote.id).body);
+      assert.strictEqual(get.run({ id: shortNote.id }, {}).body, 'Just a short note.');
+      fs.rmSync(lv, { recursive: true, force: true });
+      ok('memory_get returns long notes as outline + start, or just the sections a query asks for; short notes whole');
+      const lsDup = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-dup-')));
+      const mw = require('../src/mcp').createMcp(lsDup).tools.find((t) => t.name === 'memory_write');
+      mw.run({ title: 'How to run and test', content: 'npm test' }, { agent: 'a' });
+      assert.ok((mw.run({ title: 'How to run and test the app', content: 'npm test again' }, { agent: 'b' }).similar_notes || []).some((n) => n.title === 'How to run and test'));
+      assert.ok(!mw.run({ title: 'Deploy checklist', content: 'steps' }, { agent: 'b' }).similar_notes);
+      fs.rmSync(lsDup.vault, { recursive: true, force: true });
+      ok('memory_write points out near-duplicate notes so agents can merge them');
+    }
   }
   srv.kill();
   fs.rmSync(vault, { recursive: true, force: true });

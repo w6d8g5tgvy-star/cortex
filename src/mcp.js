@@ -66,8 +66,8 @@ function buildTools(store) {
       run: (a, ctx) => {
         const project = a.project ? store.resolveProject(a.project) : undefined;
         // Knowledge notes only (agent journals are logs, and their one-off details mislead), best 4 with their key passage.
-        const relevant = a.goal ? store.search(a.goal, { kind: 'note', limit: 12, ...(project ? { scope: 'project+system', projectScope: project } : {}) })
-          .filter((h) => !h.rec.meta.agent_journal).slice(0, 4)
+        const relevant = a.goal ? require('./store').titleBoost(store.search(a.goal, { kind: 'note', limit: 12, ...(project ? { scope: 'project+system', projectScope: project } : {}) })
+          .filter((h) => !h.rec.meta.agent_journal), a.goal).slice(0, 4)
           .map((h) => ({ id: h.rec.id, title: h.rec.title, passage: store.passage(h.rec, a.goal, 650) || h.snippet })) : null;
         const f = project ? { project } : {};
         const ins = brief.instructionsFor(store, project);
@@ -228,16 +228,37 @@ function buildTools(store) {
       run: (a, ctx) => {
         const r = store.create('note', { title: a.title, body: a.content, type: a.type || 'memory', project: a.project, tags: a.tags, pinned: a.pinned, agent: ctx.agent });
         log(ctx, 'memory.write', `Saved memory "${r.title}"`, r);
-        return { id: r.id, title: r.title, links: r.links, unresolved_links: r.broken };
+        // Duplicates split knowledge across notes (and recall then serves half of it). Point out near-duplicates in the
+        // same scope (similar title, or most of the new note's distinctive words), so the agent can merge them.
+        const { tokenize } = require('./store');
+        const set = (s) => new Set(tokenize(s).filter((w) => w.length > 2));
+        const jac = (A, B) => { let i = 0; for (const x of A) if (B.has(x)) i++; return A.size + B.size ? i / (A.size + B.size - i) : 0; };
+        const T = set(a.title);
+        const scope = r.meta.project ? { scope: 'project+system', projectScope: r.meta.project } : { scope: 'system' };
+        const similar = store.list('note', scope).filter((n) => n.id !== r.id && !n.meta.agent_journal && !n.meta.fetcher_lesson && (n.meta.project || '') === (r.meta.project || ''))
+          .map((n) => ({ n, t: jac(T, set(n.title)) })).filter((x) => x.t >= 0.5).sort((x, y) => y.t - x.t).slice(0, 3)
+          .map((x) => ({ id: x.n.id, title: x.n.title }));
+        return { id: r.id, title: r.title, links: r.links, unresolved_links: r.broken, ...(similar.length ? { similar_notes: similar, hint: 'These existing notes look similar. If the new note repeats one, merge it into the older one with memory_update and remove the duplicate with memory_delete.' } : {}) };
       },
     },
     {
       name: 'memory_get',
-      description: 'Read any item (note, task or project) by id or title, including its links and backlinks.',
-      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Id (e.g. notes/my-note) or title') } },
+      description: 'Read any item (note, task or project) by id or title, including its links and backlinks. For a long note, pass `query` (what you are looking for) to get just the sections that answer it.',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Id (e.g. notes/my-note) or title'), query: str('Optional: what you are looking for. Returns only the matching sections and the note\'s outline.'), full: { type: 'boolean', description: 'Return the whole body even if the note is very long' } } },
       run: (a) => {
         const r = store.must(a.id);
-        return { ...store.toJSON(r), backlinks: store.backlinks(r.id).map((b) => ({ id: b.id, title: b.title })), unresolved_links: r.broken };
+        const out = { ...store.toJSON(r), backlinks: store.backlinks(r.id).map((b) => ({ id: b.id, title: b.title })), unresolved_links: r.broken };
+        const body = String(r.body || '');
+        // Every character returned is written into the agent's context and paid for. Journals, build histories and
+        // big lessons run to 15–70k characters, so long notes come back as an outline plus what was asked for.
+        // Up to 40 headings: the first 25 and the last 15 (newest entries are usually at the bottom of logs).
+        const outline = () => { const h = body.split(/\r?\n/).filter((l) => /^#{1,3}\s/.test(l)).map((l) => l.trim()); return h.length > 40 ? [...h.slice(0, 25), '…', ...h.slice(-15)] : h; };
+        if (a.query && !a.full) {
+          const p = store.passage(r, a.query, 2500);
+          if (p) return { ...out, body: undefined, matching_sections: p, outline: body.length > 3000 ? outline() : undefined, length: body.length, note: 'Only the sections matching your query. Call again with full: true for the whole note.' };
+        }
+        if (!a.full && body.length > 12000) return { ...out, body: body.slice(0, 3000) + '\n…', outline: outline(), length: body.length, note: `Long note (${body.length} characters): the start and the outline are shown. Pass query to get the sections you need, or full: true for everything.` };
+        return out;
       },
     },
     {
@@ -273,12 +294,14 @@ function buildTools(store) {
         const project = a.project ? store.resolveProject(a.project) : undefined;
         const f = project && a.scope !== 'all' ? { scope: 'project+system', projectScope: project } : {};
         // Default 6 (was 10): every result is written into the agent's context; the top hits now carry passages.
-        const opts = { kind: a.kind, type: a.type, tag: a.tag, limit: a.limit || 6, ...f };
+        const want = a.limit || 6;
+        const opts = { kind: a.kind, type: a.type, tag: a.tag, limit: Math.max(want, 12), ...f }; // a wider pool, then title re-rank
         const st = settings.load(store.vault).search;
-        const hits = st.semantic && fs.existsSync(require('path').join(store.vault, '.cortex', 'embeddings.json')) ? await require('./semantic').hybrid(store, a.query, opts, st.model) : store.search(a.query, opts);
+        const raw = st.semantic && fs.existsSync(require('path').join(store.vault, '.cortex', 'embeddings.json')) ? await require('./semantic').hybrid(store, a.query, opts, st.model) : store.search(a.query, opts);
+        const hits = require('./store').titleBoost(raw, a.query).slice(0, want);
         return hits
           // The top 3 note hits carry the passage that best answers the query, so the answer is usually readable right here.
-          .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
+          .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(h.partial ? { match: 'partial (matches only some of your words)' } : {}), ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
       },
     },
     {

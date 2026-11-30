@@ -33,6 +33,17 @@ function stem(w) {
   return w.replace(/(ational|ization|fulness|ousness|iveness)$/, (m) => ({ ational: 'ate', ization: 'ize', fulness: 'ful', ousness: 'ous', iveness: 'ive' }[m]))
     .replace(/(ments?|ings?|edly|ed|ly|ers?|ies|es|s)$/, (m) => (m === 'ies' ? 'y' : '')).replace(/(.)\1$/, '$1');
 }
+/** Re-rank search hits by how much of the question their TITLE covers ("Cortex phone link" for "connect cortex to
+ *  my phone"): plain BM25 favours long notes that mention the words everywhere. Returns new hit objects, sorted.
+ *  Tuned on experiments/train-ai/recall-eval.js (hook: right note found 10/12 → 12/12). */
+const TITLE_FILL = new Set(['to', 'my', 'me', 'do', 'is', 'it', 'in', 'on', 'of', 'or', 'an', 'we', 'so', 'up', 'does', 'get', 'can', 'please', 'help']);
+function titleBoost(hits, q, strength = 2) {
+  const pt = [...new Set(tokenize(q))].filter((t) => t.length > 1 && !TITLE_FILL.has(t));
+  if (!pt.length) return hits;
+  const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+  return hits.map((h) => { const tt = tokenize(h.rec.title); const cov = pt.filter((t) => tt.some((x) => near(x, t))).length / pt.length; return { ...h, score: Math.round(h.score * (1 + strength * cov) * 10) / 10 }; })
+    .sort((a, b) => b.score - a.score);
+}
 function tokenize(s) { return String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w)).map(stem); }
 const WIKI = /\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g;
 const HASHTAG = /(^|\s)#([a-zA-Z][\w\-/]*)/g;
@@ -310,8 +321,23 @@ class Store extends EventEmitter {
 
   scopeOf(rec) { return rec.kind === 'note' && rec.meta.project ? 'project' : 'system'; }
 
+  /** The record as it is on disk now: if another process (dashboard, an agent's MCP server, a hook, Obsidian)
+   *  changed the file since this process loaded it, reload it first, so an update never overwrites their edit. */
+  fresh(rec) {
+    let st;
+    try { st = fs.statSync(this.fileOf(rec.id)); } catch { return rec; }
+    if (st.mtimeMs === rec.mtime) return rec;
+    try {
+      const { meta, body } = parse(fs.readFileSync(this.fileOf(rec.id), 'utf8'));
+      const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body, mtime: st.mtimeMs };
+      this.index(next);
+      this.items.set(rec.id, next);
+      return next;
+    } catch { return rec; }
+  }
+
   update(ref, patch = {}) {
-    const rec = this.must(ref);
+    const rec = this.fresh(this.must(ref)); // reload first if another process changed the file (no lost edits)
     const origId = rec.id;
     let before = null; try { if (['task', 'note', 'project'].includes(rec.kind)) before = fs.readFileSync(this.fileOf(rec.id), 'utf8'); } catch { /* new */ }
     if (patch.title !== undefined) {
@@ -421,6 +447,9 @@ class Store extends EventEmitter {
       hits.push({ score: Math.round(score * 100) / 10, rec: d.r, snippet });
     }
     hits.sort((a, b) => b.score - a.score || (a.rec.updated < b.rec.updated ? 1 : -1));
+    // Never answer "nothing" when some notes match part of the query: agents read [] as "Cortex has no record"
+    // and guess. Retry with any-word matching and mark those results as partial.
+    if (!hits.length && qt.length > 1 && !f.minMatch) return this.search(q, { ...f, minMatch: 1 }).map((h) => ({ ...h, partial: true }));
     return hits.slice(0, Number(f.limit) || 20);
   }
 
@@ -585,4 +614,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, ENUMS, slugify, tokenize };
+module.exports = { Store, ENUMS, slugify, tokenize, titleBoost };

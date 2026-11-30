@@ -78,14 +78,21 @@ function startServer({ store, port, host, token: cliToken }) {
   eventLoop.enable();
   let errors = 0;
   let slowRequests = 0;
+  const slowPaths = new Map(); // "GET /api/x" -> { n, max ms }, so the health note says WHICH call was slow
+  // Calls that wait on the network or other programs on purpose (updates, installs, tunnels, sign-in checks, live events).
+  const SLOW_BY_DESIGN = /^\/api\/(events|update\/(check|apply)|fetcher\/(install|setup)|tunnel|agents\/(check|start)|setup)/;
   const healthTimer = setInterval(() => {
     const lag = Math.round(eventLoop.percentile(99) / 1e6);
     eventLoop.reset();
     const findings = [];
     if (errors) findings.push('- HTTP server errors: ' + errors + '. Check the server logs for the cause.');
-    if (slowRequests) findings.push('- Dashboard API responses taking more than a second: ' + slowRequests + '. Profile data loading.');
+    if (slowRequests) {
+      const worst = [...slowPaths.entries()].sort((a, b) => b[1].max - a[1].max).slice(0, 5).map(([k, s]) => `${k} (${s.n}×, up to ${(s.max / 1000).toFixed(1)} s)`).join('; ');
+      findings.push('- Dashboard API responses taking more than a second: ' + slowRequests + '. Slowest: ' + worst + '.');
+    }
     if (lag > 100) findings.push('- 99th percentile event-loop delay: ' + lag + ' ms. Profile synchronous disk and indexing work.');
     errors = slowRequests = 0;
+    slowPaths.clear();
     if (!findings.length || !store.get('projects/cortex')) return;
     const title = 'Cortex runtime health';
     const body = '# ' + title + '\n\nFindings from the latest 15-minute interval with issues.\n\n' + findings.join('\n');
@@ -1589,7 +1596,12 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       const started = Date.now();
       res.on('finish', () => {
         if (res.statusCode >= 500) errors++;
-        if (u.pathname.startsWith('/api/') && u.pathname !== '/api/events' && res.statusCode < 400 && Date.now() - started > 1000) slowRequests++;
+        const ms = Date.now() - started;
+        if (u.pathname.startsWith('/api/') && !SLOW_BY_DESIGN.test(u.pathname) && res.statusCode < 400 && ms > 1000) {
+          slowRequests++;
+          const k = req.method + ' ' + u.pathname; const s = slowPaths.get(k) || { n: 0, max: 0 };
+          s.n++; s.max = Math.max(s.max, ms); slowPaths.set(k, s);
+        }
       });
       if (!isAllowedOrigin(req)) return send(res, 403, { error: 'Forbidden origin' });
       if (u.pathname.startsWith('/mcp/')) {

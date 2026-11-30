@@ -155,7 +155,19 @@ function relevance(textIn, vocab) {
   return Math.min(1, vs.filter((v) => hasTerm(low, v)).length / Math.min(vs.length, 8));
 }
 
-/** Rank before spending anything: relevance to the research vocabulary, agreement across searches, views, length, age. */
+// Fetcher researches techniques for agents, so player/consumer content ranks lower and maker content higher.
+// (Train AI round 0: with only 2 videos to review, "How To Install Fabric Mods (Easy Guide)" and "TOP 20 Mods"
+// beat "Fabric Modding Tutorial: Update 26.1 → 26.2", and the run found nothing worth teaching.)
+const CONSUMER = /\b(how to (install|download|get|play|fix)|install(ing)? (\w+ ){0,3}(mods?|shaders?|packs?)|top \d+|\d+\+? best|best (\w+ ){0,3}(mods|games|settings for fps)|easy guide|fast (&|and) easy|tier list|reacts?|reaction|unboxing|gameplay|let'?s play|walkthrough|speedrun|funny|meme|#shorts)\b/i;
+const MAKER = /(\b(tutorial|for developers|developer|devlog|explained|deep dive|under the hood|update to|updating|port(ing)?|migrat\w*|scripting|script|coding|programming|best practices?|architecture|how (\w+ ){0,3}works|course|lesson|guide to (making|building|writing)|modding|mod development|source code)\b|(?<![-\w])(api|code)(?![-\w]))/i;
+function contentType(title) {
+  const t = String(title || '');
+  if (CONSUMER.test(t)) return -1; // a player-facing title stays player content even if it says "tutorial"
+  return MAKER.test(t) ? 1 : 0;
+}
+
+/** Rank before spending anything: relevance to the research vocabulary, agreement across searches, views, length, age,
+ *  and whether the title is maker content (tutorials, porting, APIs) rather than player content (install guides, top 10s). */
 function rankCandidates(list, vocab) {
   const seen = new Set();
   const maxF = Math.max(0.0001, ...list.map((v) => v.fusion || 0));
@@ -166,7 +178,8 @@ function rankCandidates(list, vocab) {
     const d = v.duration || 0;
     const dur = !d ? 0.5 : d < 120 ? 0.1 : d <= 2700 ? 1 : d <= 5400 ? 0.6 : 0.3; // shorts and 2-hour streams rarely teach a technique well
     const age = v.ageDays == null ? 0.6 : v.ageDays < 365 ? 1 : v.ageDays < 1095 ? 0.7 : 0.4;
-    return { ...v, rank: Math.round(100 * (0.4 * rel + 0.15 * fusion + 0.15 * views + 0.15 * dur + 0.15 * age)) };
+    const kind = contentType(v.title);
+    return { ...v, kind: kind > 0 ? 'maker' : kind < 0 ? 'consumer' : undefined, rank: Math.max(0, Math.round(100 * (0.4 * rel + 0.15 * fusion + 0.15 * views + 0.15 * dur + 0.15 * age) + 12 * kind)) };
   }).sort((a, b) => b.rank - a.rank);
 }
 
@@ -1022,6 +1035,27 @@ class Fetcher {
           }
           Object.assign(s, { review: rv, ...worth(rv, job.threshold) });
           this.track(job, r, 'reviewer');
+          // Second look on Low (which skips the skim): a "maybe" on a long video was judged from an excerpt only.
+          // Skim the whole transcript with the cheap model and review once more, if the run's limit allows.
+          // (Train AI phase 2: Low reviewed "Fabric Modding Tutorial: Update to 26.2" from an excerpt and scored 49.)
+          if (s.verdict === 'maybe' && level.skim === false && skimAsk && !full.skim && (full.transcript || '').length > 2.5 * exMax) {
+            const est2 = (full.transcript.length / 4 / 1e6) * 1.6 + (level.perVideo || 0.01); // skim + one more review
+            if (!overLimit() && (!job.budget || est2 < job.budget - job.usage.cost)) {
+              const first = s.score;
+              this.step(job, `Second look: "${clip(v.title, 40)}" scored ${first} ("maybe") from an excerpt, skimming the whole video`);
+              try {
+                const sk = await skimTranscript(skimAsk, job, full);
+                sk.runs.forEach((x) => this.track(job, x, 'skimmer'));
+                if (sk.moments.length) {
+                  full.skim = sk.moments;
+                  const r2 = await ask(REVIEW_INSTRUCTION, reviewInput(job, full), {});
+                  this.track(job, r2, 'reviewer');
+                  const rv2 = parseReview(r2.text);
+                  Object.assign(s, { review: rv2, ...worth(rv2, job.threshold), skim: { moments: sk.moments.length, parts: sk.parts }, second_look: { first_score: first } });
+                } else s.second_look = { first_score: first, skim: 'no usable moments found' };
+              } catch (e) { s.second_look = { first_score: first, error: clip(e.message, 160) }; }
+            }
+          }
           reviewsDone++;
           if (useCache) this.cachePut(reviewKey, { review: rv, comments: s.comments, links: s.links, frames: s.frames, chapters: s.chapters });
         } catch (e) { s.error = clip(e.message, 300); }
