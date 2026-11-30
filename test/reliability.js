@@ -64,6 +64,26 @@ const run = (vault, mode, arg, tag, n) => new Promise((res) => { let o = ''; con
   assert.ok(new Store(v).update(note.id, { append: 'after stale lock' }));
   ok('a lock left behind by a crashed process is cleared, so writes continue');
 
+  // health: no off-PC copy and missing/damaged daily backups are reported
+  {
+    const doctor = require('../src/doctor');
+    const deps = (conf) => ({ vault: v, store: new Store(v), conf: () => conf, runner: { available: async () => ({}) }, tunnel: { status: () => ({}) }, smart: { ss: { state: () => ({ targets: {} }) } }, claudeHooks: { status: () => ({ installed: true }) }, updater: { readPending: () => null } });
+    const base = { agents: {}, connector: {}, smartsave: { enabled: false, targets: [] }, cloudSync: { enabled: false, remote: '' }, backups: { daily: true } };
+    let d = await doctor.diagnose(deps(base));
+    const get = (id) => d.checks.find((c) => c.id === id);
+    assert.ok(get('backup-offsite') && !get('backup-offsite').ok && /off this computer/.test(get('backup-offsite').problem));
+    assert.ok(!get('backup-daily').ok && /No daily backup/.test(get('backup-daily').problem));
+    fs.mkdirSync(path.join(v, '.cortex', 'backups'), { recursive: true });
+    fs.writeFileSync(path.join(v, '.cortex', 'backups', 'cortex-broken.zip'), 'not a zip');
+    d = await doctor.diagnose(deps(base));
+    assert.ok(/damaged/.test(get('backup-daily').problem));
+    const zip = Buffer.concat([Buffer.from('PK\x03\x04dummy'), Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)]);
+    fs.writeFileSync(path.join(v, '.cortex', 'backups', 'cortex-good.zip'), zip);
+    d = await doctor.diagnose(deps({ ...base, cloudSync: { enabled: true, remote: 'git@example:me/vault.git' } }));
+    assert.ok(get('backup-daily').ok && get('backup-offsite').ok, JSON.stringify(d.checks.filter((c) => /backup/.test(c.id))));
+    ok('health check reports "nothing backed up off this computer" and missing, old or damaged daily backups');
+  }
+
   fs.rmSync(v, { recursive: true, force: true });
   console.log(`All ${passed} reliability checks passed.`);
   process.exit(0);

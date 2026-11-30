@@ -309,7 +309,9 @@ class AgentRunner {
     });
     child.stderr.on('data', (d) => { rec.stderr.push(...String(d).split(/\r?\n/).filter(Boolean)); if (rec.stderr.length > 30) rec.stderr = rec.stderr.slice(-30); });
     child.on('error', (e) => this.finish(rec, 1, e.code === 'ENOENT' ? `${t.label} is not installed or not on PATH` : e.message));
-    child.on('exit', (code) => { clearTimeout(timer); if (buf.trim()) this.onLine(rec, buf.trim(), hooks); this.finish(rec, code); });
+    // 'close' (not 'exit'): 'exit' can fire before the last stdout chunks are delivered, and then the final result
+    // line is missed and a successful run is recorded as "✗ exited with code 0" (seen once writes got a few ms slower).
+    child.on('close', (code) => { clearTimeout(timer); if (buf.trim()) this.onLine(rec, buf.trim(), hooks); this.finish(rec, code); });
     return { id };
   }
 

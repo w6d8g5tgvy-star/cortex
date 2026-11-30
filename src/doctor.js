@@ -28,6 +28,19 @@ async function diagnose({ vault, store, conf, runner, tunnel, smart, claudeHooks
     const st = smart.ss.state();
     for (const t of (c.smartsave.targets || [])) { const ts = st.targets[t.id] || {}; add(`backup-${t.id}`, 'Backups', !(ts.lastError && (ts.failures || 0) >= 2), `SmartSave can't upload to "${t.name || t.type}".`, `Last error: ${ts.lastError || ''}. Saves are kept on this computer and will upload when it works again.`, { action: 'smartsave.retry', label: 'Retry now' }); }
   } catch { /* smartsave off */ }
+  // Off-PC copy (reliability brief A): with SmartSave and cloud sync both off, the vault exists only on this disk
+  // (daily backups are on the same disk), so one failed drive loses every memory and task.
+  const offsite = !!((c.smartsave && c.smartsave.enabled && (c.smartsave.targets || []).length) || (c.cloudSync && c.cloudSync.enabled && c.cloudSync.remote));
+  add('backup-offsite', 'Backups', offsite, 'Nothing is backed up off this computer.', 'Your memories and tasks exist only on this PC: the daily backups are on the same disk, so a failed drive or a lost PC would lose them. Turn on SmartSave with a destination, or Cloud sync with a private repository (Settings). Settings and keys are never uploaded.', null);
+  // Daily backup: exists, is recent and is a readable zip (end-of-archive record present)
+  if (!c.backups || c.backups.daily !== false) {
+    let newest = null;
+    try { const dir = path.join(vault, '.cortex', 'backups'); newest = fs.readdirSync(dir).filter((f) => /\.zip$/i.test(f)).map((f) => ({ f: path.join(dir, f), t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t)[0] || null; } catch { /* none yet */ }
+    let readable = false;
+    if (newest) { try { const b = fs.readFileSync(newest.f); readable = b.length > 22 && b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) >= b.length - 65557; } catch { /* unreadable */ } }
+    const ageH = newest ? (Date.now() - newest.t) / 36e5 : Infinity;
+    add('backup-daily', 'Backups', !!newest && readable && ageH < 36, !newest ? 'No daily backup exists yet.' : !readable ? 'The newest daily backup looks damaged (not a complete zip).' : `The newest daily backup is ${Math.round(ageH)} hours old.`, 'Cortex keeps a zip of the vault each day in .cortex/backups. If backups stopped, check free disk space and the server log.', null);
+  }
   // paired computers
   try { for (const d of require('./devices').list(vault).filter((x) => x.kind === 'computer')) add(`device-${d.id}`, 'Devices', d.online, `"${d.name}" is offline.`, `It was last seen ${d.lastSeen ? new Date(d.lastSeen).toLocaleString() : 'never'}. Jobs for it wait until its runner is started again (node bin/cortex.js runner on that computer).`, null); } catch { /* ignore */ }
   // updates
