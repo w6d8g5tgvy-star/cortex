@@ -8,11 +8,16 @@
 // Crash safety: chunks are written first, meta.json is replaced atomically last. A crash in between leaves orphan
 // chunks (harmless, reused by a retry) and the previous revision untouched: the meta never points at missing data.
 // Big files are split with content-defined chunking so a small edit stores only the changed chunks, not a whole copy.
-// Not safe for two PROCESSES writing the same project at once (single-writer: the Cortex server).
+// Many writers: every read-modify-write of meta.json (put, remove, restore, applyRemote, prune) runs under withFileLock and
+// re-reads the index INSIDE the lock, so several processes (server, MCP, runner) never lose each other's revisions.
+// Deletes are tombstone revisions (deleted: true) so history, restore and device sync all see them.
+// The vault-level file sync never copies this folder (each device has its own key and meta.json); devices converge
+// through syncPair/manifest/entries/applyRemote instead.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Repo, newKey, writeAtomic } = require('./smartsave/repo');
+const { withFileLock } = require('./store');
 const { SECRET_NAME, SECRET_DIRS, secretIn } = require('./smartsave/scan');
 
 const DEFAULTS = { maxFileBytes: 25 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024 };
@@ -79,6 +84,11 @@ function chunks(buf) {
 }
 
 function current(entry) { return entry && entry.revs[entry.revs.length - 1]; }
+const live = (r) => r && !r.deleted;
+const revOf = (entry, n) => entry && entry.revs.find((r) => r.revision === Number(n)); // revisions can have gaps after prune()
+const lastLive = (entry) => { for (let i = entry.revs.length - 1; i >= 0; i--) if (!entry.revs[i].deleted) return entry.revs[i]; return null; };
+/** Run fn holding the project's write lock (one lock file per project, next to meta.json). */
+const locked = (h, fn) => withFileLock(h.metaFile, fn);
 function readRev(h, rev) {
   const parts = rev.chunks.map((id) => h.repo.get(id)); // each chunk is integrity-checked by Repo.get
   const buf = parts.length === 1 ? parts[0] : Buffer.concat(parts);
@@ -97,7 +107,7 @@ function commit(h, meta, rel, buf, author, extra, limits) {
   if (hooks.afterBlobs) hooks.afterBlobs(); // test hook: simulated crash point
   const hash = sha(buf);
   const entry = meta.files[rel] || (meta.files[rel] = { revs: [] });
-  const revision = entry.revs.length + 1;
+  const revision = (current(entry) ? current(entry).revision : 0) + 1;
   entry.revs.push({ revision, hash, size: buf.length, chunks: ids, author: author || null, time: new Date().toISOString(), ...extra });
   meta.used += fresh;
   try { saveMeta(h, meta); } catch (e) { entry.revs.pop(); if (!entry.revs.length) delete meta.files[rel]; meta.used -= fresh; throw e; }
@@ -105,18 +115,41 @@ function commit(h, meta, rel, buf, author, extra, limits) {
 }
 
 // ---------- API ----------
+/** Optimistic-concurrency check shared by put and remove. A tombstone counts as "no file" when no baseRevision is given. */
+function checkBase(rel, cur, opts) {
+  const curRev = cur ? cur.revision : 0;
+  if (opts.baseRevision != null) {
+    if (Number(opts.baseRevision) !== curRev) throw fail('CONFLICT', `CONFLICT: ${rel} is at revision ${curRev} but your change is based on revision ${opts.baseRevision}`, { path: rel, currentRevision: curRev, baseRevision: Number(opts.baseRevision) });
+  } else if (live(cur) && !opts.force) throw fail('CONFLICT', `CONFLICT: ${rel} already exists (revision ${curRev}); pass baseRevision to update it, or force`, { path: rel, currentRevision: curRev, baseRevision: null });
+}
+/** put on an already-loaded meta; the caller holds the lock and loaded meta inside it. */
+function putIn(h, meta, rel, buffer, opts, limits) {
+  checkBase(rel, current(meta.files[rel]), opts);
+  return commit(h, meta, rel, buffer, opts.author, opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}, limits);
+}
 function put(vault, project, relPath, buffer, opts = {}) {
   const rel = checkPath(relPath);
   if (!Buffer.isBuffer(buffer)) throw fail('BAD_CONTENT', 'Content must be a Buffer');
   const limits = { ...DEFAULTS, ...(opts.limits || {}) };
   if (buffer.length > limits.maxFileBytes) throw fail('TOO_LARGE', `File is larger than the ${limits.maxFileBytes} byte limit`);
   const s = secretIn(buffer); if (s) throw fail('SECRET', `This file contains ${s}; it was not stored. Remove the secret first.`);
-  const h = open(vault, project); const meta = loadMeta(h);
-  const cur = current(meta.files[rel]); const curRev = cur ? cur.revision : 0;
-  if (opts.baseRevision != null) {
-    if (Number(opts.baseRevision) !== curRev) throw fail('CONFLICT', `CONFLICT: ${rel} is at revision ${curRev} but your change is based on revision ${opts.baseRevision}`, { path: rel, currentRevision: curRev, baseRevision: Number(opts.baseRevision) });
-  } else if (cur && !opts.force) throw fail('CONFLICT', `CONFLICT: ${rel} already exists (revision ${curRev}); pass baseRevision to update it, or force`, { path: rel, currentRevision: curRev, baseRevision: null });
-  return commit(h, meta, rel, buffer, opts.author, opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}, limits);
+  const h = open(vault, project);
+  return locked(h, () => putIn(h, loadMeta(h), rel, buffer, opts, limits));
+}
+
+/** Tombstone revision: history keeps everything, the file just stops being current. Same concurrency rules as put. */
+function removeIn(h, meta, rel, opts) {
+  const entry = meta.files[rel]; const cur = current(entry);
+  if (!live(cur)) throw fail('NOT_FOUND', `${rel} does not exist`);
+  checkBase(rel, cur, opts);
+  const rev = { revision: cur.revision + 1, hash: null, size: 0, chunks: [], deleted: true, author: opts.author || null, time: new Date().toISOString() };
+  entry.revs.push(rev);
+  try { saveMeta(h, meta); } catch (e) { entry.revs.pop(); throw e; }
+  return { revision: rev.revision, path: rel, deleted: true };
+}
+function remove(vault, project, relPath, opts = {}) {
+  const rel = checkPath(relPath); const h = open(vault, project);
+  return locked(h, () => removeIn(h, loadMeta(h), rel, opts));
 }
 
 /** Store a file from disk, refusing links (a link could point at a secret outside the project). */
@@ -129,85 +162,200 @@ function putFromDisk(vault, project, relPath, absFile, opts = {}) {
   return put(vault, project, relPath, fs.readFileSync(absFile), opts);
 }
 
-function get(vault, project, relPath, { revision } = {}) {
-  const rel = checkPath(relPath); const h = open(vault, project); const meta = loadMeta(h);
+function getIn(h, meta, rel, revision) {
   const entry = meta.files[rel]; if (!entry) throw fail('NOT_FOUND', `${rel} does not exist`);
-  const rev = revision == null ? current(entry) : entry.revs[Number(revision) - 1];
+  const rev = revision == null ? current(entry) : revOf(entry, revision);
   if (!rev) throw fail('NOT_FOUND', `${rel} has no revision ${revision}`);
-  return { path: rel, revision: rev.revision, content: readRev(h, rev), hash: rev.hash, size: rev.size, author: rev.author, time: rev.time, current: rev.revision === entry.revs.length };
+  if (rev.deleted) throw fail('NOT_FOUND', revision == null ? `${rel} was deleted (revision ${rev.revision}); older revisions can be restored` : `${rel} revision ${rev.revision} is a deletion`);
+  return { path: rel, revision: rev.revision, content: readRev(h, rev), hash: rev.hash, size: rev.size, author: rev.author, time: rev.time, current: rev.revision === current(entry).revision };
+}
+function get(vault, project, relPath, { revision } = {}) {
+  const rel = checkPath(relPath); const h = open(vault, project);
+  return getIn(h, loadMeta(h), rel, revision);
 }
 function history(vault, project, relPath) {
   const rel = checkPath(relPath); const entry = loadMeta(open(vault, project)).files[rel];
   if (!entry) throw fail('NOT_FOUND', `${rel} does not exist`);
-  return entry.revs.map((r) => ({ revision: r.revision, author: r.author, time: r.time, size: r.size, hash: r.hash, ...(r.restoredFrom ? { restoredFrom: r.restoredFrom } : {}) })).reverse();
+  return entry.revs.map((r) => ({ revision: r.revision, author: r.author, time: r.time, size: r.size, hash: r.hash, ...(r.deleted ? { deleted: true } : {}), ...(r.restoredFrom ? { restoredFrom: r.restoredFrom } : {}) })).reverse();
 }
-/** Restore = a NEW revision holding the old bytes; nothing is rewritten, history stays complete. */
+/** Restore = a NEW revision holding the old bytes; nothing is rewritten, history stays complete. Also undeletes. */
 function restore(vault, project, relPath, revision, opts = {}) {
-  const old = get(vault, project, relPath, { revision });
-  const cur = history(vault, project, relPath)[0].revision;
-  return put(vault, project, relPath, old.content, { ...opts, baseRevision: opts.baseRevision == null ? cur : opts.baseRevision, restoredFrom: old.revision });
+  const rel = checkPath(relPath); const h = open(vault, project);
+  return locked(h, () => {
+    const meta = loadMeta(h); const old = getIn(h, meta, rel, revision);
+    const cur = current(meta.files[rel]).revision;
+    return putIn(h, meta, rel, old.content, { ...opts, baseRevision: opts.baseRevision == null ? cur : opts.baseRevision, restoredFrom: old.revision }, { ...DEFAULTS, ...(opts.limits || {}) });
+  });
 }
-function list(vault, project) {
+/** Current files (deleted ones hidden unless { includeDeleted: true }, then they carry deleted: true and hash null). */
+function list(vault, project, { includeDeleted = false } = {}) {
   const meta = loadMeta(open(vault, project));
-  return Object.keys(meta.files).sort().map((p) => { const r = current(meta.files[p]); return { path: p, revision: r.revision, size: r.size, updated: r.time, author: r.author, hash: r.hash }; });
+  return Object.keys(meta.files).sort().map((p) => ({ p, r: current(meta.files[p]) })).filter((x) => includeDeleted || live(x.r))
+    .map(({ p, r }) => ({ path: p, revision: r.revision, size: r.size, updated: r.time, author: r.author, hash: r.hash, ...(r.deleted ? { deleted: true } : {}) }));
 }
 function usage(vault, project) { return { used: loadMeta(open(vault, project)).used, quota: DEFAULTS.quotaBytes }; }
 
+/**
+ * Drop revisions that are BOTH older than keepDays AND not among the newest keepRevisions, then delete chunks no
+ * revision references any more. Never drops a file's current revision; if a kept tombstone exists, the live revision
+ * before it is kept too so a restore inside the window still works. Runs under the lock, so no put is mid-flight and
+ * orphan chunks left by a crash are collected as well.
+ */
+function prune(vault, project, { keepRevisions = 20, keepDays = 30, now = Date.now() } = {}) {
+  const h = open(vault, project); const cutoff = now - keepDays * 86400000;
+  return locked(h, () => {
+    const meta = loadMeta(h); let revisionsRemoved = 0;
+    for (const entry of Object.values(meta.files)) {
+      const n = entry.revs.length; const win = entry.revs.map((r, i) => i >= n - keepRevisions || Date.parse(r.time) >= cutoff); const keep = win.map((w, i) => w || i === n - 1);
+      for (let i = n - 1; i > 0; i--) if (Date.parse(entry.revs[i].time) >= cutoff && entry.revs[i].deleted) { for (let j = i - 1; j >= 0; j--) if (!entry.revs[j].deleted) { keep[j] = true; break; } }
+      const kept = entry.revs.filter((r, i) => keep[i]); revisionsRemoved += n - kept.length; entry.revs = kept;
+    }
+    const used = new Set(); for (const e of Object.values(meta.files)) for (const r of e.revs) for (const id of r.chunks) used.add(id);
+    let bytes = 0; for (const id of used) bytes += h.repo.get(id).length; // raw size of what is still stored: keeps the quota honest
+    const before = meta.used; meta.used = bytes;
+    if (revisionsRemoved) { try { saveMeta(h, meta); } catch (e) { meta.used = before; throw e; } } // meta first: a crash leaves only orphan chunks
+    let chunksRemoved = 0; let bytesFreed = 0;
+    for (const id of h.repo.objectIds()) {
+      if (used.has(id)) continue;
+      const f = h.repo.objPath(id);
+      try { bytesFreed += fs.statSync(f).size; fs.rmSync(f, { force: true }); chunksRemoved++; } catch { /* gone */ }
+    }
+    return { revisionsRemoved, chunksRemoved, bytesFreed };
+  });
+}
+
 // ---------- device sync (section C) ----------
-/** { path: { revision, hash } }: hash is a plain SHA-256 of the content so different devices (different keys) can compare. */
-function manifest(vault, project) {
-  const out = {}; for (const f of list(vault, project)) out[f.path] = { revision: f.revision, hash: f.hash }; return out;
+/**
+ * { path: { revision, hash } } with hash a plain SHA-256 of the content, so devices with different keys can compare.
+ * A deleted file is { revision, hash: null, deleted: true }. { history: true } adds `seen`: every hash the file ever had
+ * on this device (null = a deletion), which lets diff() tell "they are ahead" from "we both changed" without a saved base.
+ */
+function manifest(vault, project, { history = false } = {}) {
+  const out = {}; const meta = loadMeta(open(vault, project));
+  for (const p of Object.keys(meta.files).sort()) {
+    const e = meta.files[p]; const r = current(e);
+    out[p] = r.deleted ? { revision: r.revision, hash: null, deleted: true } : { revision: r.revision, hash: r.hash };
+    if (history) out[p].seen = [...new Set(e.revs.map((x) => x.hash))];
+  }
+  return out;
 }
 /**
  * Compare two manifests. `base` (optional) is what both sides last agreed on; with it a one-sided change is
- * recognised and only real two-sided changes are conflicts. Without it, any difference on both sides is a conflict.
+ * recognised and only real two-sided changes are conflicts. Without it, history (`seen`, from manifest({history:true}))
+ * is used the same way; with neither, any difference on both sides is a conflict.
+ * A deletion is just another version (hash null): delete vs edit is a conflict. A deletion of a file the other
+ * side never had is nothing to send.
  * Returns { send: [paths local has newer/only], receive: [...], conflict: [...], same: [...] }.
  */
 function diff(local = {}, remote = {}, base = {}) {
   const r = { send: [], receive: [], conflict: [], same: [] };
   for (const p of [...new Set([...Object.keys(local), ...Object.keys(remote)])].sort()) {
     const l = local[p]; const m = remote[p]; const b = base[p];
-    if (l && !m) r.send.push(p);
-    else if (!l && m) r.receive.push(p);
+    if (!l || !m) { const o = l || m; if (o.deleted) r.same.push(p); else (l ? r.send : r.receive).push(p); }
     else if (l.hash === m.hash) r.same.push(p);
     else if (b && b.hash === l.hash) r.receive.push(p);
     else if (b && b.hash === m.hash) r.send.push(p);
+    else if (m.seen && m.seen.includes(l.hash)) r.receive.push(p);
+    else if (l.seen && l.seen.includes(m.hash)) r.send.push(p);
     else r.conflict.push(p);
   }
   return r;
 }
-/** Read files out as sync entries { path, hash, baseHash, author, content } for sending to another device. */
+/** Read files out as sync entries { path, hash, baseHash, seen, author, content } (deleted: true, content null for a deletion). */
 function entries(vault, project, paths, base = {}) {
-  return paths.map((p) => { const g = get(vault, project, p); return { path: g.path, hash: g.hash, baseHash: base[p] ? base[p].hash : null, author: g.author, content: g.content }; });
+  const h = open(vault, project); const meta = loadMeta(h);
+  return paths.map((p) => {
+    const rel = checkPath(p); const e = meta.files[rel]; if (!e) throw fail('NOT_FOUND', `${rel} does not exist`);
+    const r = current(e); const common = { path: rel, baseHash: base[p] ? base[p].hash : null, seen: [...new Set(e.revs.map((x) => x.hash))], author: r.author };
+    if (r.deleted) return { ...common, hash: null, deleted: true, content: null };
+    const g = getIn(h, meta, rel); return { ...common, hash: g.hash, content: g.content };
+  });
 }
 function conflictName(rel, hash) {
   const i = rel.lastIndexOf('.'); const s = rel.lastIndexOf('/'); const tag = `.conflict-${hash.slice(0, 8)}`;
   return i > s + 1 ? rel.slice(0, i) + tag + rel.slice(i) : rel + tag;
 }
 /**
- * Apply entries from another device. Idempotent (same hash already present = no-op). A fast-forward is applied only
- * when the local file is still exactly what the sender based its change on (entry.baseHash); otherwise local
- * work is never overwritten: the remote version is kept next to it as "<name>.conflict-<hash8>.<ext>" and reported.
+ * Apply entries from another device. Idempotent (same hash already present, or a deletion of an absent file = no-op).
+ * A change is applied only when the sender built on what we have (entry.baseHash, or our hash is in entry.seen);
+ * otherwise local work is never overwritten: a differing edit is kept next to it as "<name>.conflict-<hash8>.<ext>",
+ * a remote deletion of a locally edited file is refused, and a remote edit of a locally deleted file brings the file
+ * back. Edits always beat deletions, so nothing is lost silently. Every item runs under the project lock.
  */
 function applyRemote(vault, project, items, opts = {}) {
   const res = { applied: [], unchanged: [], conflicts: [], rejected: [] };
   for (const e of items || []) {
     try {
       const rel = checkPath(e.path);
-      if (!Buffer.isBuffer(e.content) || sha(e.content) !== e.hash) throw fail('CORRUPT', 'Received content does not match its checksum');
-      const meta = loadMeta(open(vault, project)); const cur = current(meta.files[rel]);
-      if (cur && cur.hash === e.hash) { res.unchanged.push(rel); continue; }
-      const author = e.author || opts.author || 'sync';
-      if (!cur || (e.baseHash && cur.hash === e.baseHash)) {
-        const w = put(vault, project, rel, e.content, { ...opts, author, baseRevision: cur ? cur.revision : 0 });
-        res.applied.push({ path: rel, revision: w.revision }); continue;
-      }
-      const cp = conflictName(rel, e.hash); const cc = current(meta.files[cp]);
-      if (!cc || cc.hash !== e.hash) put(vault, project, cp, e.content, { ...opts, author, baseRevision: cc ? cc.revision : 0 });
-      res.conflicts.push({ path: rel, conflictPath: cp, localRevision: cur.revision, localHash: cur.hash, remoteHash: e.hash });
+      if (!e.deleted && (!Buffer.isBuffer(e.content) || sha(e.content) !== e.hash)) throw fail('CORRUPT', 'Received content does not match its checksum');
+      const h = open(vault, project); const author = e.author || opts.author || 'sync';
+      const knows = (hash) => e.baseHash === hash || (e.seen || []).includes(hash); // did the sender build on our version?
+      locked(h, () => {
+        const meta = loadMeta(h); const entry = meta.files[rel]; const cur = current(entry);
+        const limits = { ...DEFAULTS, ...(opts.limits || {}) };
+        const put2 = (p, buf, base) => putIn(h, meta, p, buf, { ...opts, author, baseRevision: base }, limits);
+        if (e.deleted) {
+          if (!live(cur)) { res.unchanged.push(rel); return; }
+          if (knows(cur.hash)) { const w = removeIn(h, meta, rel, { author, baseRevision: cur.revision }); res.applied.push({ path: rel, revision: w.revision, deleted: true }); return; }
+          res.conflicts.push({ path: rel, conflictPath: null, kind: 'edit-vs-delete', localRevision: cur.revision, localHash: cur.hash, remoteHash: null }); return; // keep the local edit
+        }
+        if (live(cur) && cur.hash === e.hash) { res.unchanged.push(rel); return; }
+        if (!cur) { const w = put2(rel, e.content, 0); res.applied.push({ path: rel, revision: w.revision }); return; }
+        if (cur.deleted) {
+          const prior = lastLive(entry);
+          if (prior && prior.hash === e.hash && !(e.seen || []).includes(null)) { res.unchanged.push(rel); return; } // stale copy from a sender that never saw the deletion: it stands
+          const w = put2(rel, e.content, cur.revision); res.applied.push({ path: rel, revision: w.revision });
+          if (prior && knows(prior.hash)) res.conflicts.push({ path: rel, conflictPath: null, kind: 'delete-vs-edit', localRevision: cur.revision, localHash: null, remoteHash: e.hash, resolved: 'edited file kept' });
+          return;
+        }
+        if (knows(cur.hash)) { const w = put2(rel, e.content, cur.revision); res.applied.push({ path: rel, revision: w.revision }); return; }
+        const cp = conflictName(rel, e.hash); const cc = current(meta.files[cp]);
+        if (!live(cc) || cc.hash !== e.hash) put2(cp, e.content, cc ? cc.revision : 0);
+        res.conflicts.push({ path: rel, conflictPath: cp, kind: 'edit-vs-edit', localRevision: cur.revision, localHash: cur.hash, remoteHash: e.hash });
+      });
     } catch (err) { res.rejected.push({ path: e && e.path, code: err.code, error: err.message }); }
   }
   return res;
 }
 
-module.exports = { put, putFromDisk, get, history, restore, list, usage, manifest, diff, entries, applyRemote, checkPath, DEFAULTS, hooks, chunks };
+/**
+ * Converge two devices' copies of one project (both vaults reachable from this process, e.g. the runner holding a
+ * local and a fetched vault, or a test). One-sided changes and deletions are copied; two-sided ones are resolved the
+ * same way on BOTH sides so the next round finds nothing to do:
+ *   edit vs edit    -> the larger hash becomes the file on both devices, the other version is kept on both as
+ *                      "<name>.conflict-<hash8>.<ext>"
+ *   delete vs edit  -> the edit wins on both devices (never a silent loss)
+ * Each device re-encrypts with its OWN key, so keys may differ. Entries hold plaintext: that is only acceptable
+ * because syncPair moves bytes between vaults the caller already trusts; a network transport must be encrypted
+ * (the runner/hub channel is) and authenticated before it carries manifest/entries/applyRemote payloads.
+ * Returns { sent, received, conflicts: [{ path, kind, conflictPath?, winner? }], rejected }.
+ */
+function syncPair(vaultA, vaultB, project, opts = {}) {
+  const mA = manifest(vaultA, project, { history: true }); const mB = manifest(vaultB, project, { history: true });
+  const d = diff(mA, mB); const out = { sent: [], received: [], conflicts: [], rejected: [] };
+  const o = { author: opts.author || 'sync', limits: opts.limits };
+  const flow = (from, to, paths, bucket) => {
+    if (!paths.length) return;
+    const r = applyRemote(to, project, entries(from, project, paths), o);
+    bucket.push(...r.applied.map((a) => a.path)); out.rejected.push(...r.rejected);
+  };
+  flow(vaultA, vaultB, d.send, out.sent); flow(vaultB, vaultA, d.receive, out.received);
+  for (const p of d.conflict) {
+    const a = mA[p]; const b = mB[p];
+    if (a.deleted || b.deleted) { // edit beats delete: copy the live version over the deleted one
+      const [from, to, bucket] = a.deleted ? [vaultB, vaultA, out.received] : [vaultA, vaultB, out.sent];
+      const r = applyRemote(to, project, entries(from, project, [p]), o); bucket.push(...r.applied.map((x) => x.path)); out.rejected.push(...r.rejected);
+      out.conflicts.push({ path: p, kind: 'delete-vs-edit', winner: 'edit' }); continue;
+    }
+    const aWins = a.hash > b.hash; const [win, lose] = aWins ? [vaultA, vaultB] : [vaultB, vaultA];
+    const wc = get(win, project, p).content; const lg = get(lose, project, p); const lh = lg.hash;
+    const cp = conflictName(p, lh);
+    put(lose, project, p, wc, { ...o, baseRevision: lg.revision });
+    for (const v of [win, lose]) { const c = list(v, project, { includeDeleted: true }).find((f) => f.path === cp); if (!c || c.deleted || c.hash !== lh) put(v, project, cp, lg.content, { ...o, baseRevision: c ? c.revision : 0 }); }
+    (aWins ? out.sent : out.received).push(p);
+    out.conflicts.push({ path: p, kind: 'edit-vs-edit', conflictPath: cp, winner: aWins ? 'A' : 'B' });
+  }
+  return out;
+}
+
+module.exports = { put, putFromDisk, get, history, restore, remove, prune, syncPair, list, usage, manifest, diff, entries, applyRemote, checkPath, DEFAULTS, hooks, chunks };

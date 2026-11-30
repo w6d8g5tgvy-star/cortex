@@ -145,6 +145,52 @@ try {
   assert.throws(() => pf.list(C, CP), /integrity|corrupt|not a SmartSave/i);
   ok('injected crash between blob write and manifest commit: previous revision intact, retry succeeds, corruption detected');
 
+  // ---------- deletion with history ----------
+  const D = mk(); const DP = 'del';
+  pf.put(D, DP, 'a.txt', Buffer.from('one'), { author: 'x' }); pf.put(D, DP, 'a.txt', Buffer.from('two'), { baseRevision: 1 }); pf.put(D, DP, 'keep.txt', Buffer.from('k'));
+  throwsCode(() => pf.remove(D, DP, 'a.txt', { baseRevision: 1 }), 'CONFLICT');
+  throwsCode(() => pf.remove(D, DP, 'a.txt'), 'CONFLICT');
+  throwsCode(() => pf.remove(D, DP, 'nope.txt', { baseRevision: 1 }), 'NOT_FOUND');
+  const rm = pf.remove(D, DP, 'a.txt', { baseRevision: 2, author: 'del-er' });
+  assert.equal(rm.revision, 3); assert.equal(rm.deleted, true);
+  throwsCode(() => pf.get(D, DP, 'a.txt'), 'NOT_FOUND'); throwsCode(() => pf.get(D, DP, 'a.txt', { revision: 3 }), 'NOT_FOUND');
+  assert.equal(pf.get(D, DP, 'a.txt', { revision: 2 }).content.toString(), 'two'); assert.equal(pf.get(D, DP, 'a.txt', { revision: 2 }).current, false);
+  assert.deepEqual(pf.list(D, DP).map((f) => f.path), ['keep.txt']);
+  const withDel = pf.list(D, DP, { includeDeleted: true }); assert.equal(withDel.length, 2); assert.equal(withDel[0].deleted, true);
+  const hd = pf.history(D, DP, 'a.txt'); assert.deepEqual(hd.map((x) => x.revision), [3, 2, 1]); assert.equal(hd[0].deleted, true); assert.equal(hd[0].author, 'del-er');
+  throwsCode(() => pf.remove(D, DP, 'a.txt', { baseRevision: 3 }), 'NOT_FOUND', /does not exist/);
+  assert.equal(pf.restore(D, DP, 'a.txt', 1).revision, 4); assert.equal(pf.get(D, DP, 'a.txt').content.toString(), 'one');
+  throwsCode(() => pf.restore(D, DP, 'a.txt', 3), 'NOT_FOUND'); // a deletion is not restorable content
+  pf.remove(D, DP, 'a.txt', { baseRevision: 4 }); // re-creating a deleted path needs no baseRevision, a stale one still conflicts
+  assert.equal(pf.put(D, DP, 'a.txt', Buffer.from('reborn')).revision, 6);
+  ok('remove writes a tombstone: history keeps it, get is NOT_FOUND, old revision readable, restore undeletes, list hides it, same CONFLICT rules');
+
+  // ---------- prune / garbage collection ----------
+  const G = mk(); const GP = 'gc'; const DAY = 86400000;
+  let cur = Buffer.alloc(0); const vers = [];
+  for (let i = 0; i < 12; i++) { cur = crypto.randomBytes(40 * 1024); vers.push(cur); pf.put(G, GP, 'big.bin', cur, i ? { baseRevision: i } : {}); }
+  pf.put(G, GP, 'gone.bin', crypto.randomBytes(30 * 1024)); pf.remove(G, GP, 'gone.bin', { baseRevision: 1 });
+  const footBefore = dirSize(path.join(G, 'projectfiles', GP, 'objects'));
+  assert.deepEqual(pf.prune(G, GP, { keepRevisions: 3, keepDays: 30 }), { revisionsRemoved: 0, chunksRemoved: 0, bytesFreed: 0 }, 'everything is inside the day window');
+  const pr = pf.prune(G, GP, { keepRevisions: 3, keepDays: 30, now: Date.now() + 40 * DAY });
+  assert.equal(pr.revisionsRemoved, 9 + 0); // big.bin keeps its newest 3; gone.bin keeps tombstone + its predecessor (2 revisions, both inside "newest 3")
+  assert(pr.chunksRemoved >= 9); assert(pr.bytesFreed > 9 * 40 * 1024 * 0.9);
+  assert.equal(dirSize(path.join(G, 'projectfiles', GP, 'objects')), footBefore - pr.bytesFreed, 'bytes freed matches the disk');
+  assert.deepEqual(pf.history(G, GP, 'big.bin').map((x) => x.revision), [12, 11, 10]);
+  for (const r of [10, 11, 12]) assert(pf.get(G, GP, 'big.bin', { revision: r }).content.equals(vers[r - 1]), 'remaining revision byte-exact');
+  throwsCode(() => pf.get(G, GP, 'big.bin', { revision: 5 }), 'NOT_FOUND');
+  assert.equal(pf.put(G, GP, 'big.bin', Buffer.from('after'), { baseRevision: 12 }).revision, 13, 'revision numbers keep counting after a prune');
+  assert.equal(pf.usage(G, GP).used, 3 * 40 * 1024 + 30 * 1024 + 5, 'quota accounting recomputed from what is stored');
+  // a tombstone inside the window keeps its predecessor; an old tombstone drops the old history but stays as the current state
+  const P2 = pf.prune(G, GP, { keepRevisions: 1, keepDays: 0, now: Date.now() + DAY });
+  assert.deepEqual(pf.history(G, GP, 'gone.bin').map((x) => x.revision), [2], 'old tombstone kept as the current revision');
+  assert.equal(pf.get(G, GP, 'big.bin').content.toString(), 'after'); assert(P2.revisionsRemoved >= 3);
+  assert.deepEqual(pf.list(G, GP).map((f) => f.path), ['big.bin']);
+  const G2 = mk(); pf.put(G2, GP, 'x.txt', Buffer.from('v1')); pf.put(G2, GP, 'x.txt', Buffer.from('v2'), { baseRevision: 1 }); pf.remove(G2, GP, 'x.txt', { baseRevision: 2 });
+  pf.prune(G2, GP, { keepRevisions: 1, keepDays: 30 }); // tombstone is recent: v2 stays restorable
+  assert.equal(pf.restore(G2, GP, 'x.txt', 2).revision, 4); assert.equal(pf.get(G2, GP, 'x.txt').content.toString(), 'v2');
+  ok('prune drops revisions beyond both limits, frees unreferenced chunks (bytes match disk), keeps current + tombstone predecessors, remaining revisions byte-exact');
+
   // ---------- measurements ----------
   const M = mk();
   const mb = crypto.randomBytes(1024 * 1024);

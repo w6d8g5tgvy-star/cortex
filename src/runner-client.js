@@ -138,7 +138,7 @@ async function syncOnce(conf, vault, log = () => {}) {
   const st = syncState(); const fresh = st.vault && st.vault !== vault; // switched folders: start over
   const base = fresh ? {} : st.base || {}; const localBase = fresh ? {} : st.localBase || {};
   const local = sb.index(vault);
-  const mine = (r) => sb.safe(r) && !r.startsWith('.cortex/');
+  const mine = (r) => sb.safe(r) && !r.startsWith('.cortex/') && !r.startsWith('projectfiles/'); // project files: per-device encrypted index, converged by projectfiles.syncPair
   const changed = Object.entries(local).filter(([r, m]) => { const b = localBase[r]; return mine(r) && (!b || b.size !== m.size || Math.abs(b.mtimeMs - m.mtimeMs) > 2); }).map(([r]) => r);
   const deleted = Object.keys(localBase).filter((r) => !local[r] && mine(r));
   const up = { written: [], conflicts: [], removed: [] };

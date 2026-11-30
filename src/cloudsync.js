@@ -10,7 +10,7 @@ const path = require('path');
 const os = require('os');
 const { execFile } = require('child_process');
 
-const IGNORE = ['# Cortex cloud sync: never synced (settings, device keys, caches)', '.cortex/', '.update/', '*.tmp', '*.cortex-tmp', '.obsidian/workspace*', '.DS_Store', 'Thumbs.db', ''].join('\n');
+const IGNORE = ['# Cortex cloud sync: never synced (settings, device keys, caches)', '.cortex/', 'projectfiles/', '.update/', '*.tmp', '*.cortex-tmp', '.obsidian/workspace*', '.DS_Store', 'Thumbs.db', ''].join('\n');
 
 function git(vault, args, { timeout = 120000, allowFail = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -35,6 +35,8 @@ async function ensure(vault, { remote, branch = 'main', device } = {}) {
   const gi = path.join(vault, '.gitignore');
   const cur = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
   if (!cur.includes('.cortex/')) fs.writeFileSync(gi, (cur ? cur.replace(/\s*$/, '\n\n') : '') + IGNORE);
+  // Project files keep a per-device encrypted index (meta.json) that git cannot merge; devices converge via projectfiles.syncPair instead.
+  else if (!/^projectfiles\/\s*$/m.test(cur)) fs.writeFileSync(gi, cur.replace(/\s*$/, '\n') + 'projectfiles/\n');
   if (!fs.existsSync(path.join(vault, '.git'))) { await git(vault, ['init', '-q', '-b', branch]); }
   const r = await git(vault, ['remote', 'get-url', 'origin'], { allowFail: true });
   const have = r.out.trim();
@@ -45,6 +47,7 @@ async function ensure(vault, { remote, branch = 'main', device } = {}) {
   await git(vault, ['config', 'core.quotepath', 'false']);
   // stop tracking anything under .cortex that might have been committed by hand before
   await git(vault, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '.cortex'], { allowFail: true });
+  await git(vault, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', 'projectfiles'], { allowFail: true });
   return { ok: true };
 }
 
