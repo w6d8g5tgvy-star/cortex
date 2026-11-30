@@ -617,6 +617,42 @@ function buildTools(store) {
       run: (a, ctx) => require('./orchestra').claim(store, a.id, ctx.agent, ctx.sessionId),
     },
     {
+      name: 'team_create',
+      description: 'Create an AI team run from an EXPLICIT, user-approved plan: tasks (title, description, acceptance, depends_on by index or title, optional scope) for one project and 1-5 worker slots. Creates the tasks and the run only; it starts no agent. Workers cannot create runs.',
+      inputSchema: { type: 'object', required: ['project', 'tasks'], properties: { project: str('Project slug'), workers: { type: 'integer', description: '1-5 (default 1)' }, budget: { type: 'object', properties: { maxRuns: { type: 'integer' }, maxMinutes: { type: 'number' } } }, tasks: { type: 'array', items: { type: 'object', required: ['title'], properties: { title: str('Task title'), description: str('What to do'), acceptance: { type: 'array', items: { type: 'string' } }, depends_on: { type: 'array', items: {}, description: 'Indexes or titles of other tasks in this plan' }, scope: { type: 'array', items: { type: 'string' }, description: 'Files/folders this task may touch' }, priority: str('urgent|high|medium|low') } } } } },
+      run: (a, ctx) => require('./team').createRun(store, { ...a, session: ctx.sessionId }),
+    },
+    {
+      name: 'team_status',
+      description: 'Progress of a team run: running, queued, blocked, done, needs_user, budget.',
+      inputSchema: { type: 'object', required: ['run'], properties: { run: str('Run id from team_create') } },
+      run: (a) => require('./team').status(store, a.run),
+    },
+    {
+      name: 'team_tick',
+      description: 'Plan only: returns which tasks WOULD be assigned to which free worker slots right now. It never claims or launches anything (real launching needs the approved launcher).',
+      inputSchema: { type: 'object', required: ['run'], properties: { run: str('Run id') } },
+      run: (a) => require('./team').tick(store, a.run, {}),
+    },
+    {
+      name: 'team_report',
+      description: 'A team worker reports its task result: ok=true marks it done; ok=false retries it on another worker (up to 2 retries), then the user is asked.',
+      inputSchema: { type: 'object', required: ['run', 'task', 'ok'], properties: { run: str('Run id'), task: str('Task id'), ok: { type: 'boolean' }, summary: str('What happened (or why it failed)') } },
+      run: (a) => require('./team').report(store, a.run, { taskId: a.task, ok: a.ok === true, summary: a.summary }),
+    },
+    {
+      name: 'team_heartbeat',
+      description: 'A team worker says it is still alive (renews its slot lease; a silent slot is released and its task reassigned). The answer says if the run was stopped or paused: if so, stop working.',
+      inputSchema: { type: 'object', required: ['run', 'slot'], properties: { run: str('Run id'), slot: str('Your slot, e.g. w1') } },
+      run: (a) => require('./team').heartbeat(store, a.run, a.slot),
+    },
+    {
+      name: 'team_stop',
+      description: 'Emergency stop of a team run: nothing in it is ever started again.',
+      inputSchema: { type: 'object', required: ['run'], properties: { run: str('Run id') } },
+      run: (a) => require('./team').stopRun(store, a.run),
+    },
+    {
       name: 'task_verify',
       description: 'Record an independent verification of another agent\'s finished task (only a different kind of agent may verify). passed=false reopens the task with your notes.',
       inputSchema: { type: 'object', required: ['id', 'passed'], properties: { id: str('The verification task id, or the task being verified'), passed: { type: 'boolean' }, notes: str('What you checked: tests run, acceptance items, problems found') } },
