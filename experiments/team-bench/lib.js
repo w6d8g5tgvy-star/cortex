@@ -44,7 +44,7 @@ function claude(prompt, { cwd, model, maxMinutes = 20, permission = 'acceptEdits
         cost: j ? j.total_cost_usd ?? null : null,
         tokens: { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 },
         turns: j ? j.num_turns : null, modelUsage: j ? j.modelUsage || null : null,
-        text: j ? String(j.result || '').slice(0, 2000) : (err || out).slice(0, 2000),
+        text: j ? String(j.result || '') : (err || out).slice(0, 4000), // full: plans are parsed from it
       });
     });
   });

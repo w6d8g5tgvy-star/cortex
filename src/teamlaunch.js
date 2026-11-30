@@ -43,7 +43,7 @@ function prompt(run, task, slot, session, detail, branch) {
     'How to work:',
     `- This folder is your own isolated copy of the project (git worktree${branch ? `, branch ${branch}` : ''}). Work only here and only on the files in the File scope above.`,
     `- Call the MCP tool team_heartbeat {run: "${run.id}", slot: "${slot}"} every few minutes. If the answer says stopped or paused, stop working at once.`,
-    '- Run the project tests here, then commit your changes with git. The supervisor merges your committed work into the project after you report; you do not merge.',
+    '- Check your work as well as you can. If you are allowed to run commands, run the project tests and commit with git; if commands need approval nobody can give, that is fine: do NOT fail the task for that reason. Report ok: true when the code meets the acceptance criteria and say in the summary what you could not run. The supervisor commits and merges your work after you report.',
     `- When finished call team_report {run: "${run.id}", task: "${task.id}", ok: true, summary: "<what you did>"}. If you cannot meet the acceptance criteria call it with ok: false and the reason. Never leave without reporting.`,
     '- Do not create team runs, launch other agents, or change anything outside the task.',
   ].join('\n');

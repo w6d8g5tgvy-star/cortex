@@ -106,11 +106,15 @@ const unfinished = (run) => run.tasks.filter((t) => t.status !== 'done');
 const finishCheck = (run) => { run.finished = !run.tasks.some((t) => t.status === 'running') && !readyTasks(run).length; };
 
 /** Put a task back in the queue (or block + escalate after too many failures). Caller holds the lock. */
+// Retrying on another worker cannot fix a missing permission (found in the first real benchmark: 4 tasks x 3 attempts
+// all failed with "command needs approval"), so such failures go to the user at once instead of using up retries.
+const NEEDS_PERMISSION = /\b(approval|permission|not allowed|denied)\b.*\b(command|bash|shell|tool|git|node|run)|\b(command|bash|shell|tool|git|node)\b.*\b(approval|permission|denied|not allowed)\b/i;
 function failTask(store, run, ts, slotName, why, at) {
   const s = run.slots.find((x) => x.slot === slotName); if (s && s.task === ts.id) s.task = null;
   ts.fails++; if (slotName && !ts.bad_slots.includes(slotName)) ts.bad_slots.push(slotName);
   const stamp = `**${iso(at).slice(0, 16).replace('T', ' ')} · Team run ${run.id}:**`;
   // assignee/owner_session are cleared so orchestra's lease logic (real clock) does not keep the dead owner "active"
+  if (NEEDS_PERMISSION.test(String(why || ''))) ts.fails = Math.max(ts.fails, MAX_RETRIES + 1);
   if (ts.fails > MAX_RETRIES) {
     ts.status = 'blocked';
     run.needs_user.push({ taskId: ts.id, why: `Failed ${ts.fails} times (last: ${why}). Needs your decision.` });

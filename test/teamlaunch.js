@@ -105,5 +105,17 @@ const plan = (s, workers = 2) => team.createRun(s, { project: 'shop', workers, t
     run = team.get(s, r.runId); assert.strictEqual(run.tasks[0].status, 'running'); assert.strictEqual(rn.calls.length, 1);
     ok('runner at capacity (BUSY): no failed attempt, no budget used; launched once capacity frees up');
   }
+  {
+    // a failure caused by a missing permission is not retried on other workers: it goes to the user at once
+    const { s } = mk(); const r = plan(s, 2); tl.approve(s, r.runId, { by: 'you' }); const rn = fake();
+    tl.pass(s, rn);
+    const t = team.get(s, r.runId).tasks[0];
+    team.report(s, r.runId, { taskId: t.id, ok: false, summary: 'I could not run node or git: the Bash command was denied pending approval.' });
+    const after = team.get(s, r.runId);
+    assert.strictEqual(after.tasks[0].status, 'blocked', 'blocked after ONE permission failure'); assert.strictEqual(after.tasks[0].attempts.length, 1);
+    assert.ok(after.needs_user.some((x) => x.taskId === t.id));
+    const before = rn.calls.length; tl.pass(s, rn); assert.strictEqual(rn.calls.length, before, 'no retry launched');
+    ok('permission failure: blocked at once and the user asked (no wasted retries)');
+  }
   console.log(`\nteamlaunch: ${passed} passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
