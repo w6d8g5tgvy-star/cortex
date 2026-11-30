@@ -93,5 +93,16 @@ const plan = (s, workers = 2) => team.createRun(s, { project: 'shop', workers, t
     await call('/api/team/approve', 'POST', { id: 'nope' }); assert.strictEqual(out.pop()[0], 400);
     ok('API: list/get/approve/stop; remote callers refused; unknown run -> 400');
   }
+  {
+    // machine busy: the runner refuses with BUSY -> the task is NOT charged a failed attempt and launches later
+    const { s } = mk(); const r = plan(s, 1); tl.approve(s, r.runId, { by: 'you' });
+    const rn = fake(); let busy = true; const real = rn.launch.bind(rn);
+    rn.launch = (o) => { if (busy) throw Object.assign(new Error('Already running 6 agents.'), { code: 'BUSY' }); return real(o); };
+    tl.pass(s, rn); tl.pass(s, rn);
+    let run = team.get(s, r.runId); assert.strictEqual(run.tasks[0].fails, 0, 'busy is not a failure'); assert.strictEqual(run.tasks[0].status, 'queued'); assert.strictEqual(run.runs, 0, 'busy does not use budget');
+    busy = false; tl.pass(s, rn);
+    run = team.get(s, r.runId); assert.strictEqual(run.tasks[0].status, 'running'); assert.strictEqual(rn.calls.length, 1);
+    ok('runner at capacity (BUSY): no failed attempt, no budget used; launched once capacity frees up');
+  }
   console.log(`\nteamlaunch: ${passed} passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

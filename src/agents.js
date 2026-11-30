@@ -233,6 +233,7 @@ function spawnAgent(bin, args, options) {
   return spawn('"' + bin + '"', quoted, { ...options, shell: true });
 }
 
+const MAX_PARALLEL = 6;
 class AgentRunner {
   constructor(store) { this.store = store; this.vault = store.vault; this.procs = new Map(); this.resolved = {}; }
 
@@ -311,7 +312,8 @@ class AgentRunner {
     if (!prompt && !task) throw new Error('Tell the agent what to do');
     if (resume && tool !== 'claude') throw new Error('Only Claude Code runs can be continued');
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`Folder not found: ${cwd}`);
-    if (this.procs.size >= 4) throw new Error('Already running 4 agents. Stop one first.');
+    // 6: a full AI team (5 workers) plus one agent started by hand. BUSY is "try later", not a failure.
+    if (this.procs.size >= MAX_PARALLEL) throw Object.assign(new Error(`Already running ${MAX_PARALLEL} agents. Stop one first.`), { code: 'BUSY' });
     const id = 'run-' + crypto.randomBytes(5).toString('hex');
     const hooks = tool === 'claude' && claudeHooks.status().installed;
     // Every launched agent gets the Cortex brief: standing + project instructions, open tasks, memories, rules.
