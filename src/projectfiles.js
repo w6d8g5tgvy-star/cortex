@@ -12,7 +12,7 @@
 // re-reads the index INSIDE the lock, so several processes (server, MCP, runner) never lose each other's revisions.
 // Deletes are tombstone revisions (deleted: true) so history, restore and device sync all see them.
 // The vault-level file sync never copies this folder (each device has its own key and meta.json); devices converge
-// through syncPair/manifest/entries/applyRemote instead.
+// through syncSides/manifest/entries/applyRemote instead (runner <-> main over projectfiles-sync.js).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -318,44 +318,58 @@ function applyRemote(vault, project, items, opts = {}) {
   return res;
 }
 
+/** A sync side backed by a vault in this process. Other transports (projectfiles-sync.remoteSide) offer the same methods; any may return promises. */
+function localSide(vault) {
+  return {
+    manifest: (project, o) => manifest(vault, project, o),
+    entries: (project, paths) => entries(vault, project, paths),
+    apply: (project, items, o) => applyRemote(vault, project, items, o),
+    get: (project, p) => get(vault, project, p),
+    put: (project, p, buf, o) => put(vault, project, p, buf, o),
+    list: (project, o) => list(vault, project, o),
+  };
+}
 /**
- * Converge two devices' copies of one project (both vaults reachable from this process, e.g. the runner holding a
- * local and a fetched vault, or a test). One-sided changes and deletions are copied; two-sided ones are resolved the
- * same way on BOTH sides so the next round finds nothing to do:
+ * Converge two devices' copies of one project through side adapters (see localSide). One-sided changes and deletions
+ * are copied; two-sided ones are resolved the same way on BOTH sides so the next round finds nothing to do:
  *   edit vs edit    -> the larger hash becomes the file on both devices, the other version is kept on both as
  *                      "<name>.conflict-<hash8>.<ext>"
  *   delete vs edit  -> the edit wins on both devices (never a silent loss)
  * Each device re-encrypts with its OWN key, so keys may differ. Entries hold plaintext: that is only acceptable
- * because syncPair moves bytes between vaults the caller already trusts; a network transport must be encrypted
- * (the runner/hub channel is) and authenticated before it carries manifest/entries/applyRemote payloads.
+ * because the sides are trusted by the caller; a network side must be encrypted (the runner/hub channel is) and
+ * authenticated before it carries manifest/entries/apply payloads.
  * Returns { sent, received, conflicts: [{ path, kind, conflictPath?, winner? }], rejected }.
  */
-function syncPair(vaultA, vaultB, project, opts = {}) {
-  const mA = manifest(vaultA, project, { history: true }); const mB = manifest(vaultB, project, { history: true });
+async function syncSides(A, B, project, opts = {}) {
+  const mA = await A.manifest(project, { history: true }); const mB = await B.manifest(project, { history: true });
   const d = diff(mA, mB); const out = { sent: [], received: [], conflicts: [], rejected: [] };
   const o = { author: opts.author || 'sync', limits: opts.limits };
-  const flow = (from, to, paths, bucket) => {
-    if (!paths.length) return;
-    const r = applyRemote(to, project, entries(from, project, paths), o);
-    bucket.push(...r.applied.map((a) => a.path)); out.rejected.push(...r.rejected);
+  const BATCH = 5; // small batches keep each request body well under the server's JSON limit
+  const flow = async (from, to, paths, bucket) => {
+    for (let i = 0; i < paths.length; i += BATCH) {
+      const r = await to.apply(project, await from.entries(project, paths.slice(i, i + BATCH)), o);
+      bucket.push(...r.applied.map((a) => a.path)); out.rejected.push(...r.rejected);
+    }
   };
-  flow(vaultA, vaultB, d.send, out.sent); flow(vaultB, vaultA, d.receive, out.received);
+  await flow(A, B, d.send, out.sent); await flow(B, A, d.receive, out.received);
   for (const p of d.conflict) {
     const a = mA[p]; const b = mB[p];
     if (a.deleted || b.deleted) { // edit beats delete: copy the live version over the deleted one
-      const [from, to, bucket] = a.deleted ? [vaultB, vaultA, out.received] : [vaultA, vaultB, out.sent];
-      const r = applyRemote(to, project, entries(from, project, [p]), o); bucket.push(...r.applied.map((x) => x.path)); out.rejected.push(...r.rejected);
+      const [from, to, bucket] = a.deleted ? [B, A, out.received] : [A, B, out.sent];
+      const r = await to.apply(project, await from.entries(project, [p]), o); bucket.push(...r.applied.map((x) => x.path)); out.rejected.push(...r.rejected);
       out.conflicts.push({ path: p, kind: 'delete-vs-edit', winner: 'edit' }); continue;
     }
-    const aWins = a.hash > b.hash; const [win, lose] = aWins ? [vaultA, vaultB] : [vaultB, vaultA];
-    const wc = get(win, project, p).content; const lg = get(lose, project, p); const lh = lg.hash;
+    const aWins = a.hash > b.hash; const [win, lose] = aWins ? [A, B] : [B, A];
+    const wc = (await win.get(project, p)).content; const lg = await lose.get(project, p); const lh = lg.hash;
     const cp = conflictName(p, lh);
-    put(lose, project, p, wc, { ...o, baseRevision: lg.revision });
-    for (const v of [win, lose]) { const c = list(v, project, { includeDeleted: true }).find((f) => f.path === cp); if (!c || c.deleted || c.hash !== lh) put(v, project, cp, lg.content, { ...o, baseRevision: c ? c.revision : 0 }); }
+    await lose.put(project, p, wc, { ...o, baseRevision: lg.revision });
+    for (const v of [win, lose]) { const c = (await v.list(project, { includeDeleted: true })).find((f) => f.path === cp); if (!c || c.deleted || c.hash !== lh) await v.put(project, cp, lg.content, { ...o, baseRevision: c ? c.revision : 0 }); }
     (aWins ? out.sent : out.received).push(p);
     out.conflicts.push({ path: p, kind: 'edit-vs-edit', conflictPath: cp, winner: aWins ? 'A' : 'B' });
   }
   return out;
 }
+/** Converge two vaults reachable from this process (async since syncSides is). */
+const syncPair = (vaultA, vaultB, project, opts) => syncSides(localSide(vaultA), localSide(vaultB), project, opts);
 
-module.exports = { put, putFromDisk, get, history, restore, remove, prune, syncPair, list, usage, manifest, diff, entries, applyRemote, checkPath, DEFAULTS, hooks, chunks };
+module.exports = { put, putFromDisk, get, history, restore, remove, prune, syncPair, syncSides, localSide, list, usage, manifest, diff, entries, applyRemote, checkPath, checkProject, DEFAULTS, hooks, chunks };
