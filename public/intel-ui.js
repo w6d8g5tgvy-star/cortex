@@ -239,11 +239,22 @@
     const head = main.querySelector('.page-head'); if (head && head.nextSibling) head.parentNode.insertBefore(p, head.nextSibling); else main.prepend(p);
     p.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = async () => { if (!confirm(`Start an agent to continue ${b.dataset.rs} from where it stopped?`)) return; try { const r = await api('/api/command', { method: 'POST', body: { text: `continue my work on ${b.dataset.rs}`, confirm: true } }); toast(r.error || 'Continuing: see Live'); location.hash = '#/live'; } catch (e) { fail(e); } }));
   }
+  // Durable pause: a banner on Home while paused (with Resume), and Pause/Resume next to the emergency stop.
+  async function pauseBanner() {
+    const main = document.querySelector('#main'); if (!main || main.querySelector('#pz-panel')) return;
+    let d; try { d = await api('/api/pause'); } catch { return; }
+    if (!d.pause || main.querySelector('#pz-panel')) return;
+    const p = document.createElement('div'); p.className = 'panel warn-panel'; p.id = 'pz-panel'; p.style.marginBottom = '16px';
+    p.innerHTML = `<div class="in-row"><div style="flex:1"><b>⏸ Cortex work is paused</b><div class="small muted">Since ${esc(new Date(d.pause.since).toLocaleString())}${d.pause.reason ? ` · ${esc(d.pause.reason)}` : ''}. Agents are told to stop, no agents can be started, and messages between agents are held.</div></div><button class="btn sm primary" id="pz-resume">▶ Resume work</button></div>`;
+    const head = main.querySelector('.page-head'); if (head && head.nextSibling) head.parentNode.insertBefore(p, head.nextSibling); else main.prepend(p);
+    p.querySelector('#pz-resume').onclick = async () => { if (!confirm('Resume Cortex work? Messages that agents sent each other during the pause will not be delivered (their senders are told to re-send).')) return; try { const r = await api('/api/pause', { method: 'POST', body: { paused: false } }); toast(`Work resumed${r.expired ? ` · ${r.expired} stale message(s) not delivered` : ''}`); p.remove(); } catch (e) { fail(e); } };
+  }
   async function permsPanel() {
     const grid = document.querySelector('.settings-grid'); if (!grid || grid.querySelector('#pm-set')) return;
     const p = document.createElement('div'); p.className = 'panel'; p.id = 'pm-set'; grid.appendChild(p);
     const [d, un] = await Promise.all([api('/api/permissions'), api('/api/undo')]);
-    p.innerHTML = `<div class="in-row"><h3 style="margin:0;flex:1">Security &amp; permissions</h3><button class="btn sm estop" id="pm-stop">■ Emergency stop</button></div><p class="small muted">${esc(d.rule)}</p>
+    let pzState = null; try { pzState = (await api('/api/pause')).pause; } catch { /* older server */ }
+    p.innerHTML = `<div class="in-row"><h3 style="margin:0;flex:1">Security &amp; permissions</h3><button class="btn sm" id="pm-pause">${pzState ? '▶ Resume work' : '⏸ Pause all work'}</button> <button class="btn sm estop" id="pm-stop">■ Emergency stop</button></div><p class="small muted">${esc(d.rule)}</p>${pzState ? `<p class="small"><b>Paused</b> since ${esc(new Date(pzState.since).toLocaleString())}: agents are told to stop, none can start, agent messages are held.</p>` : ''}
       <div class="small"><b>Agents</b>: ${d.agents.canStart ? 'Cortex may start agents' : 'starting agents is off'} · folders: ${d.agents.folders.length ? d.agents.folders.map(esc).join(', ') : 'none'} · permission mode ${esc(d.agents.permissionMode)} · max ${d.agents.maxMinutes} min per run · AI launch requests ${esc(d.agents.aiLaunchRequests)} · phone approvals ${d.agents.phoneApprovals ? 'on' : 'off'}</div>
       <div class="small"><b>Research spending</b>: agent requests ${esc(d.research.agentRequests)} · $${d.research.perRunBudget} per run · $${d.research.dailyBudget} per day</div>
       <div class="small"><b>Devices</b>: phone access ${d.phoneAccess ? 'on' : 'off'} · ${d.devices.map((y) => `${esc(y.name)} (${y.kind}${y.online ? ', online' : ''})`).join(', ') || 'none paired'}</div>
@@ -251,6 +262,13 @@
       <div class="small muted" style="margin-top:4px">Change these in Agent control, Devices, SmartSave and Fetcher settings. Full audit trail: Live → Timeline → "system".</div>
       <div class="in-sec"><b class="small">Undo recent changes</b>${un.items.slice(0, 8).map((e) => `<div class="in-row small" style="margin-top:4px"><span style="flex:1">${esc(e.summary)} <span class="in-n">${timeAgo(e.at)}</span></span>${e.canUndo ? `<button class="btn sm ghost" data-un="${esc(e.id)}">Undo</button>` : '<span class="in-n">too large</span>'}</div>`).join('') || '<div class="small muted">Nothing yet.</div>'}
       <div class="in-n" style="margin-top:6px">Cannot be undone here: ${un.cannotUndo.map(esc).join('; ')}.</div></div>`;
+    p.querySelector('#pm-pause').onclick = async () => {
+      try {
+        if (pzState) { if (!confirm('Resume Cortex work?')) return; const r = await api('/api/pause', { method: 'POST', body: { paused: false } }); toast(`Work resumed${r.expired ? ` · ${r.expired} stale message(s) not delivered` : ''}`); }
+        else { const reason = prompt('Pause all Cortex work. Reason (optional):', 'Paused by me'); if (reason === null) return; const r = await api('/api/pause', { method: 'POST', body: { paused: true, reason } }); toast(`Work paused · stopped ${r.stopped.runs} runs and ${r.stopped.jobs} jobs`); }
+        p.remove(); permsPanel();
+      } catch (e) { fail(e); }
+    };
     p.querySelector('#pm-stop').onclick = async () => { if (!confirm('Stop every running agent, job and research run now?')) return; const r = await api('/api/emergency-stop', { method: 'POST' }); toast(`Stopped ${r.runs} runs, ${r.jobs} jobs, ${r.research} research`); };
     p.querySelectorAll('[data-un]').forEach((b) => (b.onclick = async () => { try { const r = await api('/api/undo', { method: 'POST', body: { id: b.dataset.un } }); toast('Undone: ' + r.what); p.outerHTML = ''; permsPanel(); } catch (e) { fail(e); } }));
   }
@@ -324,7 +342,7 @@
   }).catch(() => {});
 
   const wrap = (name, after) => { const orig = window[name]; if (typeof orig !== 'function') return; window[name] = function (...a) { const r = orig.apply(this, a); Promise.resolve(r).then(() => after()).catch((e) => console.warn(name, e)); return r; }; };
-  wrap('renderHome', () => { if (S.route[0] === 'home') { commandPanel(); shortcutsInto(document.querySelector('#cc-panel')); resumeBanner(); } });
+  wrap('renderHome', () => { if (S.route[0] === 'home') { commandPanel(); shortcutsInto(document.querySelector('#cc-panel')); resumeBanner(); pauseBanner(); } });
   wrap('renderLive', () => { if (S.route[0] === 'live') return timelinePanel(); });
   wrap('renderAgents', () => { if (S.route[0] === 'agents') { setTimeout(jobFeedback, 1500); return intelPanel(); } });
   wrap('renderSkills', () => { if (S.route[0] === 'skills') return skillVersions(); });

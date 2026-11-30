@@ -1184,6 +1184,25 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     if (p === '/api/notifications' && m === 'GET') { const n = require('./notify'); const all = n.list(vault, { limit: 60 }); return send(res, 200, { unread: all.filter((x) => !x.read).length, items: all, kinds: n.KINDS, off: conf().notifications.off }); }
     if (p === '/api/notifications/read' && m === 'POST') { const b = await json(); return send(res, 200, require('./notify').markRead(vault, b.ids || 'all')); }
     if (p === '/api/notifications/settings' && m === 'POST') { if (!localOnly()) return; const b = await json(); settingsMod.save(vault, { ...conf(), notifications: { ...conf().notifications, off: (b.off || []).filter((k) => require('./notify').KINDS[k]) } }); return send(res, 200, { ok: true }); }
+    // ---- pause / resume all work (the user, from the dashboard or a paired phone) ----
+    if (p === '/api/pause' && m === 'GET') return send(res, 200, { pause: require('./pause').get(vault) });
+    if (p === '/api/pause' && m === 'POST') {
+      const b = await json(); const pz = require('./pause');
+      if (b.paused === false) {
+        const r = pz.resume(vault, { by: agent });
+        store.log({ agent, action: 'work.resume', summary: `Resumed Cortex work${r.expired ? `; ${r.expired} agent message(s) that waited through the pause were not delivered (senders told)` : ''}` });
+        broadcast({ type: 'live' });
+        return send(res, 200, r);
+      }
+      const p0 = pz.pause(vault, { by: agent, reason: b.reason });
+      // pausing also stops what is running now (same as the emergency stop)
+      const stopped = { runs: 0, jobs: 0 };
+      for (const id of runner.running()) { if (runner.stop(id)) stopped.runs++; }
+      for (const j of jobsMod.list(vault, { limit: 200 })) if (['needs-approval', 'queued', 'running'].includes(j.status)) { jobsMod.requestStop(vault, j.id); stopped.jobs++; }
+      store.log({ agent, action: 'work.pause', summary: `Paused all Cortex work (${stopped.runs} runs and ${stopped.jobs} jobs stopped)${b.reason ? `: ${String(b.reason).slice(0, 120)}` : ''}` });
+      broadcast({ type: 'live' });
+      return send(res, 200, { pause: p0, stopped });
+    }
     // ---- emergency stop (any paired device: it only ever stops things) ----
     if (p === '/api/emergency-stop' && m === 'POST') {
       const stopped = { runs: 0, jobs: 0, research: 0 };

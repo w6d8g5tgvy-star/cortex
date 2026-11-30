@@ -82,6 +82,7 @@ function buildTools(store) {
         const pnotes = project ? store.list('note', { project, limit: 16 }) : [];
         const snotes = store.list('note', { scope: 'system' });
         return {
+          ...(require('./pause').get(store.vault) ? { work_paused: require('./pause').notice(require('./pause').get(store.vault)) } : {}),
           ...(relevant ? { relevant_memories: relevant.length ? relevant : 'Nothing in Cortex memory matches this goal yet.' } : {}),
           cortex_version: VERSION,
           you_are: ctx.agent, your_address: agents.address(ctx.agent, ctx.sessionId),
@@ -375,7 +376,9 @@ function buildTools(store) {
         const msgs = sessions.takeMessages(store.vault, ctx.sessionId);
         const inbox = agents.claimInbox(store.vault, ctx.agent, 5, ctx.sessionId);
         const replies = agents.takeReplies(store.vault, ctx.agent, 10, ctx.sessionId);
+        const pz = require('./pause').get(store.vault);
         return {
+          ...(pz ? { work_paused: require('./pause').notice(pz) } : {}),
           ok: true, session: ctx.sessionId, messages_from_user: msgs.map((m) => m.text),
           ...(inbox.fromUser.length ? { commands_from_user: inbox.fromUser } : {}),
           ...(inbox.fromAgents.length ? { messages_from_agents: inbox.fromAgents } : {}),
@@ -418,7 +421,18 @@ function buildTools(store) {
       run: (a, ctx) => {
         const inbox = agents.claimInbox(store.vault, ctx.agent, 5, ctx.sessionId);
         const msgs = sessions.get(store.vault, ctx.sessionId) ? sessions.takeMessages(store.vault, ctx.sessionId).map((m) => ({ text: m.text, sent: m.ts })) : [];
-        return { messages_from_user: msgs, commands_from_user: inbox.fromUser, messages_from_agents: inbox.fromAgents, replies_from_agents: agents.takeReplies(store.vault, ctx.agent, 10, ctx.sessionId) };
+        const pz = require('./pause').get(store.vault);
+        return { ...(pz ? { work_paused: require('./pause').notice(pz) } : {}), messages_from_user: msgs, commands_from_user: inbox.fromUser, messages_from_agents: inbox.fromAgents, replies_from_agents: agents.takeReplies(store.vault, ctx.agent, 10, ctx.sessionId) };
+      },
+    },
+    {
+      name: 'pause_work',
+      description: 'Pause ALL Cortex work (every agent sees it at its next check-in; queued agent messages are held). Use it when the user asks to pause or stop. Only the user can resume, from the Cortex dashboard.',
+      inputSchema: { type: 'object', properties: { reason: str('Why (e.g. "the user asked to pause")') } },
+      run: (a, ctx) => {
+        const p = require('./pause').pause(store.vault, { by: ctx.agent, reason: a.reason });
+        log(ctx, 'work.pause', `Paused all Cortex work${a.reason ? `: ${String(a.reason).slice(0, 120)}` : ''}`);
+        return require('./pause').notice(p);
       },
     },
     // ---------------- agent to agent ----------------

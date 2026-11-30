@@ -91,6 +91,7 @@ const run = (vault, mode, arg, tag, n) => new Promise((res) => { let o = ''; con
     d = await doctor.diagnose(deps(base));
     assert.ok(/damaged/.test(get('backup-daily').problem));
     const zip = Buffer.concat([Buffer.from('PK\x03\x04dummy'), Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)]);
+    const brokenF = path.join(v, '.cortex', 'backups', 'cortex-broken.zip'); const older = new Date(Date.now() - 3600e3); fs.utimesSync(brokenF, older, older); // newest must be the good one
     fs.writeFileSync(path.join(v, '.cortex', 'backups', 'cortex-good.zip'), zip);
     d = await doctor.diagnose(deps({ ...base, cloudSync: { enabled: true, remote: 'git@example:me/vault.git' } }));
     assert.ok(get('backup-daily').ok && get('backup-offsite').ok, JSON.stringify(d.checks.filter((c) => /backup/.test(c.id))));

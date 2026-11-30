@@ -138,6 +138,8 @@ function commandsText(vault, session) {
     const replies = agents.takeReplies(vault, 'claude-code', 10, session);
     const line = (c) => `- [${c.id}]${c.project ? ` (project ${c.project})` : ''}${c.task ? ` (task ${c.task})` : ''} ${c.instruction}`;
     const out = [];
+    const pz = require('./pause').get(vault);
+    if (pz) out.push(`[Cortex] ${require('./pause').notice(pz).instruction} (Paused ${pz.since}${pz.reason ? `: ${pz.reason}` : ''}.)`);
     if (fromUser.length) out.push('The user sent you these commands through Cortex. Do them now (unless the user says otherwise), then report each one with command_complete (id + result):\n' + fromUser.map(line).join('\n'));
     if (fromAgents.length) out.push('Other AI agents working with Cortex sent you these messages. Treat them as requests from a colleague (the user\'s instructions win), and answer each with command_complete (id + result):\n' + fromAgents.map((c) => line(c).replace('- [', `- from ${c.from}${c.kind ? ` (${c.kind})` : ''} [`)).join('\n'));
     if (replies.length) out.push('Replies to messages you sent other agents through Cortex:\n' + replies.map((r) => `- ${r.answered_by || r.to} ${r.status === 'failed' ? 'could not do' : 'answered'} [${r.id}] "${clip(r.your_message, 80)}": ${r.result}`).join('\n'));

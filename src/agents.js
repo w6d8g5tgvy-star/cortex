@@ -81,7 +81,9 @@ const MAX_DELIVERIES = 3;
 /** Claim pending commands for this agent/session (each command goes to exactly one session). */
 function claimCommands(vault, agent, max = 5, session) {
   const out = [];
+  const paused = require('./pause').get(vault); // while paused, only the user's own commands are delivered
   for (const c of listCommands(vault).reverse()) {
+    if (paused && !/^you\b/i.test(String(c.from || 'you'))) continue;
     if (out.length >= max) break;
     const n = c.deliveries || (c.status === 'taken' ? 1 : 0);
     const expired = c.status === 'taken' && Date.now() - Date.parse(c.takenAt || c.ts) > LEASE_MS && n < MAX_DELIVERIES && (!session || c.takenBySession !== session);
@@ -294,6 +296,8 @@ class AgentRunner {
   launch({ tool = 'claude', prompt, cwd, permission = 'acceptEdits', maxMinutes = 120, project, task, resume, continues, from, model, briefText }) {
     const t = TOOLS[tool];
     if (!t) throw new Error(`Unknown agent tool "${tool}"`);
+    // every launch path (dashboard, phone, commands, workflows, chat, jobs) goes through here
+    if (this.store && require('./pause').get(this.store.vault)) throw new Error('Cortex work is paused. Resume it from the dashboard (Settings → Security & permissions, or the pause banner) before starting agents.');
     model = cleanModel(model);
     prompt = String(prompt || '').trim();
     if (!prompt && !task) throw new Error('Tell the agent what to do');
