@@ -1,0 +1,8 @@
+# Tasks (each is independent and lives in its own file)
+
+1. **src/slugify.js**: export `slugify(text, { maxLength = 60 } = {})` → lowercase ASCII slug. Strip accents (é→e, ß→ss, æ→ae), replace any run of non-alphanumerics with one "-", trim "-" from both ends, cut to maxLength without leaving a trailing "-". Empty or symbol-only input returns "".
+2. **src/duration.js**: export `parseDuration(str)` → total seconds (number). Accepts combinations of `d h m s` units in any order with optional spaces and decimals, e.g. "1h30m", "2d 4h", "1.5h", "90s", "45" (bare number = seconds). Case-insensitive. Throws `Error` on empty, unknown units, a repeated unit, or negative values.
+3. **src/lru.js**: export class `LRU` with `constructor(capacity)` (integer ≥ 1, otherwise throw), `get(key)` (returns value or undefined, marks recently used), `set(key, value)` (insert/update, marks recently used, evicts least recently used when over capacity, returns this), `has(key)` (does NOT change recency), `delete(key)`, `size` getter, `keys()` returning keys from least to most recently used. All operations O(1).
+4. **src/csv.js**: export `parseCsvLine(line, { delimiter = ',' } = {})` → array of strings, RFC 4180 style for one line: fields may be quoted with `"`, quotes inside quoted fields are doubled (`""`), delimiters inside quotes are literal, surrounding whitespace outside quotes is kept as-is for unquoted fields, empty fields are "" (so `a,,b` → ["a","","b"] and `,` → ["",""]). Throws `Error` on an unterminated quote.
+
+Each module must keep `module.exports` as the single function/class named above (also attach it as a named property, e.g. `module.exports.slugify = slugify`).

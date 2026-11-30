@@ -393,6 +393,8 @@ class AgentRunner {
     } else if (ev.type === 'result') {
       rec.result = ev;
       this.recordUsage(rec, ev.usage);
+      // what the run cost (Claude Code reports it; on a subscription it is the API-price equivalent, not a charge)
+      if (Number.isFinite(ev.total_cost_usd)) sessions.upsert(this.vault, rec.id, { cost: ev.total_cost_usd });
     }
   }
 
