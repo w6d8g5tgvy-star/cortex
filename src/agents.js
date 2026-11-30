@@ -27,7 +27,13 @@ function createCommand(vault, { text, target, project, from, kind, task, replyTo
   text = String(text || '').trim();
   if (!text) throw new Error('The instruction is empty');
   fs.mkdirSync(cmdDir(vault), { recursive: true });
-  const cmd = { id: 'cmd-' + crypto.randomBytes(5).toString('hex'), ts: now(), target: String(target || 'any').trim() || 'any', text: text.slice(0, 8000), project: project || undefined, from: from || 'you', fromSession: fromSession || undefined, kind: kind || undefined, task: task || undefined, replyTo: replyTo || undefined, status: 'pending' };
+  const tgt = String(target || 'any').trim() || 'any';
+  // Idempotent: the same sender sending the same text to the same target within 10 minutes, while the first copy is
+  // still open, gets the existing message back instead of a duplicate (one agent sent every pause notice 3 times).
+  const key = crypto.createHash('sha1').update(`${String(from || 'you').toLowerCase()}\n${tgt.toLowerCase()}\n${text.slice(0, 8000)}`).digest('hex');
+  const dup = listCommands(vault, { limit: 200 }).find((c) => c.dedupeKey === key && ['pending', 'taken'].includes(c.status) && Date.now() - Date.parse(c.ts) < 10 * 60e3);
+  if (dup) return { ...dup, duplicate: true };
+  const cmd = { id: 'cmd-' + crypto.randomBytes(5).toString('hex'), ts: now(), target: tgt, text: text.slice(0, 8000), project: project || undefined, from: from || 'you', fromSession: fromSession || undefined, kind: kind || undefined, task: task || undefined, replyTo: replyTo || undefined, status: 'pending', dedupeKey: key };
   writeAtomic(path.join(cmdDir(vault), cmd.id + '.json'), cmd);
   return cmd;
 }
@@ -66,16 +72,24 @@ const matches = (target, agent, session, loose = false) => {
   return t === a;
 };
 
+// A taken message that nobody completed within the lease (its session crashed, was closed or paused) becomes
+// deliverable again, to a different session, up to MAX_DELIVERIES times. Each delivery has its own claim file,
+// so two sessions can never take the same delivery.
+const LEASE_MS = 2 * 3600e3;
+const MAX_DELIVERIES = 3;
+
 /** Claim pending commands for this agent/session (each command goes to exactly one session). */
 function claimCommands(vault, agent, max = 5, session) {
   const out = [];
   for (const c of listCommands(vault).reverse()) {
     if (out.length >= max) break;
-    if (c.status !== 'pending' || !matches(c.target, agent, session, /^you\b/i.test(String(c.from || 'you')))) continue;
+    const n = c.deliveries || (c.status === 'taken' ? 1 : 0);
+    const expired = c.status === 'taken' && Date.now() - Date.parse(c.takenAt || c.ts) > LEASE_MS && n < MAX_DELIVERIES && (!session || c.takenBySession !== session);
+    if ((c.status !== 'pending' && !expired) || !matches(c.target, agent, session, /^you\b/i.test(String(c.from || 'you')))) continue;
     if (c.fromSession && session && c.fromSession === session) continue; // never deliver a session its own message
     if (!c.fromSession && String(c.from || '').toLowerCase() === String(agent || '').toLowerCase()) continue; // older messages: by name
-    try { fs.closeSync(fs.openSync(path.join(cmdDir(vault), c.id + '.claim'), 'wx')); } catch { continue; }
-    const taken = { ...c, status: 'taken', takenBy: agent, takenBySession: session || undefined, takenAt: now() };
+    try { fs.closeSync(fs.openSync(path.join(cmdDir(vault), c.id + (n ? `.claim${n + 1}` : '.claim')), 'wx')); } catch { continue; }
+    const taken = { ...c, status: 'taken', takenBy: agent, takenBySession: session || undefined, takenAt: now(), deliveries: n + 1, ...(expired ? { redelivered: true, earlierTakers: [...(c.earlierTakers || []), address(c.takenBy, c.takenBySession)].slice(-5) } : {}) };
     writeAtomic(path.join(cmdDir(vault), c.id + '.json'), taken);
     out.push(taken);
   }
@@ -94,11 +108,11 @@ function completeCommand(vault, id, { result, failed }, agent) {
 function deleteCommand(vault, id) {
   const base = path.join(cmdDir(vault), String(id).replace(/[^\w-]/g, ''));
   fs.rmSync(base + '.json', { force: true });
-  fs.rmSync(base + '.claim', { force: true });
+  for (const sfx of ['.claim', ...Array.from({ length: MAX_DELIVERIES }, (_, i) => `.claim${i + 2}`)]) fs.rmSync(base + sfx, { force: true });
 }
 
 const fromUser = (c) => /^you\b/i.test(String(c.from || 'you'));
-const commandView = (c) => ({ id: c.id, instruction: c.text, project: c.project, from: c.from, sent: c.ts, ...(c.kind ? { kind: c.kind } : {}), ...(c.task ? { task: c.task } : {}), ...(c.replyTo ? { reply_to: c.replyTo } : {}) });
+const commandView = (c) => ({ id: c.id, instruction: c.text, project: c.project, from: c.from, ...(c.fromSession ? { from_address: address(c.from, c.fromSession) } : {}), sent: c.ts, ...(c.kind ? { kind: c.kind } : {}), ...(c.task ? { task: c.task } : {}), ...(c.replyTo ? { reply_to: c.replyTo } : {}), ...(c.redelivered ? { note: `Delivered again: ${c.earlierTakers.slice(-1)[0]} took it ${c.deliveries - 1} time(s) but never answered. Check it isn't already done before acting.` } : {}) });
 
 /** Claim waiting commands and split them: from the user (dashboard/phone) vs from other agents (agent_send). */
 function claimInbox(vault, agent, max = 5, session) {

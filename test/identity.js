@@ -68,9 +68,35 @@ const u = send({ text: 'user command', target: 'AnthropicClaudeAI', from: 'you (
 assert.deepStrictEqual(agents.claimInbox(v, 'claude-code', 20, 'cc-desk').fromUser.map((c) => c.id), [u.id]);
 ok("the user's own commands still reach any app of the chosen family");
 
+// 8. idempotent sends: the same message sent 3 times in a row is one message
+const d1 = send({ text: 'PAUSE now', target: 'claude', from: 'connector app', fromSession: 'mcp-gpt' });
+const d2 = send({ text: 'PAUSE now', target: 'claude', from: 'connector app', fromSession: 'mcp-gpt2' });
+const d3 = send({ text: 'PAUSE now', target: 'claude', from: 'connector app' });
+assert.ok(d2.duplicate && d3.duplicate && d2.id === d1.id && d3.id === d1.id);
+assert.deepStrictEqual(claim('claude-code', 'cc-x'), [d1.id], 'delivered once');
+const d4 = send({ text: 'PAUSE now', target: 'openai', from: 'connector app' });
+assert.ok(!d4.duplicate && d4.id !== d1.id, 'a different target is a different message');
+ok('the same message sent several times within 10 minutes is stored and delivered once');
+
+// 9. lease: a message taken by a session that never answered is delivered again (to another session), at most 3 times
+const lost = send({ text: 'do the thing', target: 'claude-code', from: 'codex-mcp-client', fromSession: 'mcp-codex' });
+assert.deepStrictEqual(claim('claude-code', 'cc-crashed'), [lost.id]);
+assert.deepStrictEqual(claim('claude-code', 'cc-other'), [], 'not while the lease is fresh');
+const f = path.join(v, '.cortex', 'commands', lost.id + '.json');
+const age = (h) => { const c = JSON.parse(fs.readFileSync(f, 'utf8')); c.takenAt = new Date(Date.now() - h * 3600e3).toISOString(); fs.writeFileSync(f, JSON.stringify(c)); };
+age(3);
+assert.deepStrictEqual(claim('claude-code', 'cc-crashed'), [], 'not back to the session that dropped it');
+const again = agents.claimInbox(v, 'claude-code', 20, 'cc-other').fromAgents;
+assert.ok(again.length === 1 && again[0].id === lost.id && /Delivered again: claude-code@cc-crashed/.test(again[0].note), JSON.stringify(again));
+age(3); assert.strictEqual(claim('claude-code', 'cc-third').length, 1);
+age(3); assert.deepStrictEqual(claim('claude-code', 'cc-fourth'), [], 'at most 3 deliveries');
+agents.completeCommand(v, lost.id, { result: 'finally done' }, 'claude-code');
+age(3); assert.deepStrictEqual(claim('claude-code', 'cc-fifth'), [], 'a completed message is never redelivered');
+ok('a message taken but never answered is delivered again after 2 hours to another session (at most 3 times), with a note');
+
 // 7. older messages (no fromSession) keep working by name
 const old = send({ text: 'old style', target: 'codex', from: 'claude-code' });
-assert.deepStrictEqual(claim('codex-mcp-client', 'mcp-codex'), [old.id]);
+assert.ok(claim('codex-mcp-client', 'mcp-codex').includes(old.id));
 ok('messages from before sessions were recorded still route by name');
 
 fs.rmSync(v, { recursive: true, force: true });
