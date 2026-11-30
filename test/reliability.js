@@ -64,6 +64,19 @@ const run = (vault, mode, arg, tag, n) => new Promise((res) => { let o = ''; con
   assert.ok(new Store(v).update(note.id, { append: 'after stale lock' }));
   ok('a lock left behind by a crashed process is cleared, so writes continue');
 
+  // disk full (SIMULATED by injecting ENOSPC into the write): the error surfaces and the original note is intact
+  {
+    const target = new Store(v).create('note', { title: 'Disk full target', body: 'original content' });
+    const file = path.join(v, target.id + '.md');
+    const before = fs.readFileSync(file, 'utf8');
+    const realWrite = fs.writeSync;
+    fs.writeSync = (fd, data, ...rest) => { if (String(data).includes('new content that does not fit')) { const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; throw e; } return realWrite(fd, data, ...rest); };
+    try { assert.throws(() => new Store(v).update(target.id, { body: 'new content that does not fit' }), /ENOSPC/); } finally { fs.writeSync = realWrite; }
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'original file unchanged');
+    assert.ok(!fs.readdirSync(path.dirname(file)).some((f) => /\.tmp$|\.lock$/.test(f)), 'no temp or lock file left');
+    ok('disk full (simulated): the save fails with a clear error and the original note is untouched');
+  }
+
   // health: no off-PC copy and missing/damaged daily backups are reported
   {
     const doctor = require('../src/doctor');
