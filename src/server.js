@@ -678,7 +678,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       store.log({ agent, action: 'restore', summary: `Restored an earlier version of "${r.title}"`, ref: r.id });
       return send(res, 200, store.toJSON(r));
     }
-    if (p === '/api/backups' && m === 'GET') return send(res, 200, { backups: backup.listBackups(vault), daily: conf().backups.daily, semantic: { ...semState, model: conf().search.model, enabled: conf().search.semantic } });
+    if (p === '/api/backups' && m === 'GET') return send(res, 200, { backups: backup.listBackups(vault), daily: conf().backups.daily, copyTo: local ? conf().backups.copyTo || '' : undefined, offsite: backup.offsiteStatus(vault), semantic: { ...semState, model: conf().search.model, enabled: conf().search.semantic } });
     if (p === '/api/backups' && m === 'POST') { if (!localOnly()) return; return send(res, 201, backup.backupNow(vault)); }
     if (p === '/api/graph' && m === 'GET') return send(res, 200, store.graph());
     if (p === '/api/activity' && m === 'GET') return send(res, 200, store.recentActivity({ agent: u.searchParams.get('agent') || undefined, limit: Number(u.searchParams.get('limit')) || 200 }));
@@ -1489,6 +1489,8 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       const patch = {};
       if (b.updates) patch.updates = { auto: b.updates.auto !== undefined ? !!b.updates.auto : undefined, source: b.updates.source !== undefined ? String(b.updates.source).trim() : undefined };
       if (b.screen) patch.screen = { enabled: !!b.screen.enabled };
+      // Daily vault backups, and an optional folder that gets an encrypted copy each day (off-PC when it syncs elsewhere).
+      if (b.backups) patch.backups = { daily: b.backups.daily !== undefined ? !!b.backups.daily : undefined, copyTo: b.backups.copyTo !== undefined ? String(b.backups.copyTo || '').trim() : undefined };
       if (b.remote && b.remote.enabled !== undefined) patch.remote = { enabled: !!b.remote.enabled };
       if (b.rotateToken) patch.remote = { ...(patch.remote || {}), token: settingsMod.newToken() };
       if (b.rotateConnector) patch.connector = { token: settingsMod.newToken() };

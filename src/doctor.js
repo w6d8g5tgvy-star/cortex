@@ -30,8 +30,13 @@ async function diagnose({ vault, store, conf, runner, tunnel, smart, claudeHooks
   } catch { /* smartsave off */ }
   // Off-PC copy (reliability brief A): with SmartSave and cloud sync both off, the vault exists only on this disk
   // (daily backups are on the same disk), so one failed drive loses every memory and task.
-  const offsite = !!((c.smartsave && c.smartsave.enabled && (c.smartsave.targets || []).length) || (c.cloudSync && c.cloudSync.enabled && c.cloudSync.remote));
-  add('backup-offsite', 'Backups', offsite, 'Nothing is backed up off this computer.', 'Your memories and tasks exist only on this PC: the daily backups are on the same disk, so a failed drive or a lost PC would lose them. Turn on SmartSave with a destination, or Cloud sync with a private repository (Settings). Settings and keys are never uploaded.', null);
+  // (SmartSave protects project code folders, not the vault, so it doesn't count here.)
+  let off = null; try { off = require('./backup').offsiteStatus(vault); } catch { /* none */ }
+  const copyOk = !!(c.backups && c.backups.copyTo && off && off.ok && Date.now() - Date.parse(off.at) < 36 * 36e5);
+  const syncOk = !!(c.cloudSync && c.cloudSync.enabled && c.cloudSync.remote);
+  add('backup-offsite', 'Backups', copyOk || syncOk,
+    c.backups && c.backups.copyTo && off && !off.ok ? `The encrypted vault copy to "${c.backups.copyTo}" failed.` : 'Nothing is backed up off this computer.',
+    c.backups && c.backups.copyTo && off && !off.ok ? `Last error: ${off.error}.` : 'Your memories and tasks exist only on this PC: the daily backups are on the same disk, so a failed drive or a lost PC would lose them. In Settings → Backups, choose a folder that syncs elsewhere (OneDrive, Dropbox, Google Drive or a USB/NAS drive) for an encrypted daily copy, or turn on Cloud sync. Settings and keys are never included.', null);
   // Daily backup: exists, is recent and is a readable zip (end-of-archive record present)
   if (!c.backups || c.backups.daily !== false) {
     let newest = null;

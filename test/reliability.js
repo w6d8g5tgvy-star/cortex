@@ -94,7 +94,37 @@ const run = (vault, mode, arg, tag, n) => new Promise((res) => { let o = ''; con
     fs.writeFileSync(path.join(v, '.cortex', 'backups', 'cortex-good.zip'), zip);
     d = await doctor.diagnose(deps({ ...base, cloudSync: { enabled: true, remote: 'git@example:me/vault.git' } }));
     assert.ok(get('backup-daily').ok && get('backup-offsite').ok, JSON.stringify(d.checks.filter((c) => /backup/.test(c.id))));
+    d = await doctor.diagnose(deps({ ...base, smartsave: { enabled: true, targets: [{ id: 't', type: 'folder' }] } }));
+    assert.ok(!get('backup-offsite').ok, 'SmartSave (project code folders) does not count as a copy of the vault');
     ok('health check reports "nothing backed up off this computer" and missing, old or damaged daily backups');
+  }
+
+  // encrypted off-PC copy of the vault: settings/keys excluded, verified, restores byte-for-byte, wrong key refused
+  {
+    const backup = require('../src/backup');
+    const sv = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-off-src-'));
+    const ss = new Store(sv); ss.create('project', { title: 'Shop' });
+    const n1 = ss.create('note', { title: 'Deploy rules', body: 'Fridays 10:00, roll back with make rollback.', project: 'shop' });
+    fs.mkdirSync(path.join(sv, '.cortex'), { recursive: true });
+    fs.writeFileSync(path.join(sv, '.cortex', 'settings.json'), JSON.stringify({ remote: { token: 'SECRET-PAIRING-TOKEN-123' } }));
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-off-dst-'));
+    const st = backup.offsiteCopy(sv, folder);
+    assert.ok(st.ok, JSON.stringify(st));
+    const cxb = path.join(folder, st.file);
+    const raw = fs.readFileSync(cxb);
+    assert.ok(!raw.includes(Buffer.from('Fridays 10:00')) && !raw.includes(Buffer.from('SECRET-PAIRING')), 'encrypted: no plain text in the copy');
+    const key = backup.vaultKey(sv);
+    const dest = path.join(os.tmpdir(), 'cortex-off-restore-' + Date.now());
+    const r = backup.restoreOffsite(cxb, 'CSK1-' + key.toString('base64url'), dest);
+    assert.ok(r.files >= 2);
+    assert.strictEqual(fs.readFileSync(path.join(dest, n1.id + '.md'), 'utf8'), fs.readFileSync(path.join(sv, n1.id + '.md'), 'utf8'), 'restored byte-for-byte');
+    assert.ok(!fs.existsSync(path.join(dest, '.cortex', 'settings.json')), 'settings and keys are never in the copy');
+    assert.throws(() => backup.restoreOffsite(cxb, 'CSK1-' + Buffer.alloc(32, 7).toString('base64url'), dest + '-x'), /integrity check/);
+    const bad = Buffer.from(raw); bad[bad.length - 5] ^= 0xff; fs.writeFileSync(cxb + '.bad', bad);
+    assert.throws(() => backup.restoreOffsite(cxb + '.bad', key, dest + '-y'), /integrity check/);
+    assert.throws(() => backup.restoreOffsite(cxb, key, dest), /empty folder/);
+    for (const d2 of [sv, folder, dest]) fs.rmSync(d2, { recursive: true, force: true });
+    ok('encrypted off-PC vault copy: no secrets, verified, restores byte-for-byte; wrong key or damaged file is refused');
   }
 
   fs.rmSync(v, { recursive: true, force: true });

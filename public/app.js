@@ -2153,7 +2153,10 @@ async function renderSettings() {
           <p class="small muted">Optional: install <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> and run <code>ollama pull nomic-embed-text</code> to also find notes by meaning. Everything stays on your computer.</p>
           <p class="small"><b>Backups:</b> one zip of the whole vault per day, last 14 kept in <code>.cortex/backups</code>. Every note also keeps its last 30 versions (History button in the editor).</p>
           <div class="list">${bk.backups.slice(0, 5).map((b) => `<div class="li"><span class="t">${esc(b.name)}</span><span class="meta">${(b.size / 1048576).toFixed(1)} MB</span></div>`).join('') || '<div class="empty">No backups yet.</div>'}</div>
-          ${L ? '<div class="row" style="margin-top:10px"><button class="btn sm" id="bk-now">Back up now</button></div>' : ''}` : ''}
+          ${L ? `<p class="small" style="margin-top:12px"><b>Off this computer:</b> ${bk.offsite && bk.offsite.ok ? `<span class="chip ok">copied</span> ${esc(new Date(bk.offsite.at).toLocaleString())} → ${esc(bk.copyTo)}` : bk.copyTo && bk.offsite && !bk.offsite.ok ? `<span class="chip warn">failed</span> ${esc(bk.offsite.error || '')}` : '<span class="chip warn">not protected</span> the vault exists only on this PC.'}</p>
+          <p class="small muted">Choose a folder that syncs elsewhere (OneDrive, Dropbox, Google Drive, or a USB/NAS drive). Each day Cortex puts an <b>encrypted</b> copy of your memories, tasks and projects there; settings and keys are never included. To restore on a new computer you need the recovery key (SmartSave → Show recovery key): keep it in a password manager.</p>
+          <div class="row" style="margin-top:6px;gap:6px"><input id="bk-copyto" class="input" style="flex:1;min-width:220px" placeholder="e.g. C:\\Users\\you\\OneDrive\\Cortex backups" value="${esc(bk.copyTo || '')}"><button class="btn sm" id="bk-copyto-save">Save folder</button></div>
+          <div class="row" style="margin-top:10px"><button class="btn sm" id="bk-now">Back up now</button></div>` : ''}` : ''}
       </div>
       <div class="panel"><h3>Vault</h3>
         <div class="field"><label>Location</label><div class="code"><pre>${esc(c.vault)}</pre><button class="btn sm copy" id="cp-vault">${icon('i-copy')}</button></div></div>
@@ -2221,7 +2224,8 @@ async function renderSettings() {
       renderSettings();
     } catch (e) { fail(e); }
   }));
-  on('bk-now', async () => { try { const r = await api('/api/backups', { method: 'POST' }); toast(`Backed up ${r.files} files`); renderSettings(); } catch (e) { fail(e); } });
+  on('bk-now', async () => { try { const r = await api('/api/backups', { method: 'POST' }); toast(`Backed up ${r.files} files${r.offsite ? (r.offsite.ok ? ' and copied (encrypted) off this computer' : ` — off-PC copy failed: ${r.offsite.error}`) : ''}`); renderSettings(); } catch (e) { fail(e); } });
+  on('bk-copyto-save', async () => { try { const v = ($('#bk-copyto') || {}).value || ''; await api('/api/settings', { method: 'POST', body: { backups: { copyTo: v.trim() } } }); const r = v.trim() ? await api('/api/backups', { method: 'POST' }) : null; toast(!v.trim() ? 'Off-PC copy turned off' : r.offsite && r.offsite.ok ? 'Saved. First encrypted copy made and verified.' : `Saved, but the copy failed: ${r.offsite ? r.offsite.error : 'unknown'}`); renderSettings(); } catch (e) { fail(e); } });
   $$('[data-copy-prompt]').forEach((b) => (b.onclick = () => copy(c.agentPrompt)));
   $$('[data-copy-text]').forEach((b) => (b.onclick = () => copy(b.dataset.copyText)));
   on('rescan', () => api('/api/rescan', { method: 'POST' }).then((r) => { toast(`Rescanned · ${r.items} items`); refresh(); }).catch(fail));
