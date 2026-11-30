@@ -679,4 +679,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, ENUMS, slugify, tokenize, titleBoost, writeFileAtomic };
+module.exports = { Store, ENUMS, slugify, tokenize, titleBoost, writeFileAtomic, withFileLock };

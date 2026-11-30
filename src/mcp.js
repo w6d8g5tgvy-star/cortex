@@ -652,6 +652,41 @@ function buildTools(store) {
       inputSchema: { type: 'object', required: ['run'], properties: { run: str('Run id') } },
       run: (a) => require('./team').stopRun(store, a.run),
     },
+    // Shared project files (central, versioned, encrypted; see projectfiles.js). Text in/out; binary goes through the API.
+    {
+      name: 'project_file',
+      description: 'Shared project files with version history, so several agents and devices work on the same files. action: list | get (path, optional revision) | history (path) | put (path, content, base_revision: the revision you read; a stale one is refused as a CONFLICT instead of overwriting) | restore (path, revision). Secrets (.env, keys, tokens) are refused.',
+      inputSchema: { type: 'object', required: ['action', 'project'], properties: { action: str('list|get|history|put|restore', { enum: ['list', 'get', 'history', 'put', 'restore'] }), project: str('Project slug or title'), path: str('Relative file path, e.g. docs/plan.md'), content: str('New file content (put)'), base_revision: { type: 'integer', description: 'Revision your edit is based on (put on an existing file)' }, revision: { type: 'integer', description: 'Revision to read or restore' } } },
+      run: (a, ctx) => {
+        const pf = require('./projectfiles'); const slug = store.resolveProject(a.project); const who = ctx.agent || 'agent';
+        if (a.action === 'list') return { files: pf.list(store.vault, slug), usage: pf.usage(store.vault, slug) };
+        if (a.action === 'history') return { history: pf.history(store.vault, slug, a.path) };
+        if (a.action === 'get') { const r = pf.get(store.vault, slug, a.path, { revision: a.revision }); const { content, ...meta } = r; const buf = Buffer.isBuffer(content) ? content : Buffer.from(content || ''); return { ...meta, content: buf.includes(0) ? '(binary file: ' + buf.length + ' bytes)' : buf.toString('utf8') }; }
+        if (a.action === 'put') return pf.put(store.vault, slug, a.path, Buffer.from(String(a.content ?? ''), 'utf8'), { baseRevision: a.base_revision, author: who });
+        if (a.action === 'restore') return pf.restore(store.vault, slug, a.path, a.revision, { author: who });
+        throw new Error('unknown action');
+      },
+    },
+    // Isolated workspaces (one git worktree per task/agent, declared file scopes, reviewed merge; see workspaces.js).
+    {
+      name: 'workspace',
+      description: "Your own isolated copy of the project's code folder for a task, so parallel agents don't overwrite each other. action: open (task, files: the paths/globs you will change; refused if another active task owns them) | changes (id) | renew (id) | integrate (id: merges your committed work into the main branch with git merge --no-ff; on conflict nothing changes and the conflicting files are listed) | close (id) | list. Commit in the workspace before integrate.",
+      inputSchema: { type: 'object', required: ['action', 'project'], properties: { action: str('open|changes|renew|integrate|close|list', { enum: ['open', 'changes', 'renew', 'integrate', 'close', 'list'] }), project: str('Project slug or title (uses its linked code folder)'), task: str('Task id (open)'), files: { type: 'array', items: { type: 'string' }, description: 'File scope you will change, e.g. ["src/foo.js","src/foo/*"] (open)' }, id: str('Workspace id from open') } },
+      run: (a, ctx) => {
+        const ws = require('./workspaces'); const slug = store.resolveProject(a.project); const p = store.get('projects/' + slug);
+        const root = p && p.meta.folder; if (!root) throw new Error('This project has no linked code folder (set it with project_update folder=...)');
+        if (a.action === 'list') return { workspaces: ws.list(root) };
+        if (a.action === 'open') return ws.open(root, { taskId: a.task, agent: ctx.agent, session: ctx.sessionId, files: a.files || [] });
+        const w = ws.list(root).find((x) => x.id === a.id); if (!w) throw new Error('unknown workspace id (see action list)');
+        if (a.action === 'changes') return ws.changes(w);
+        if (a.action === 'renew') return ws.renew(root, w);
+        // Only the owning session may merge or discard: another agent with the same name must not close your work.
+        const mine = String(ctx.sessionId || 'main').replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 8) || 'x'; if (w.session && w.session !== mine) throw new Error('This workspace belongs to another session');
+        if (a.action === 'integrate') return ws.integrate(root, w, {});
+        if (a.action === 'close') return ws.close(root, w, {});
+        throw new Error('unknown action');
+      },
+    },
     {
       name: 'task_verify',
       description: 'Record an independent verification of another agent\'s finished task (only a different kind of agent may verify). passed=false reopens the task with your notes.',

@@ -7,7 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const { parse } = require('./frontmatter');
 
-const day = (d = new Date()) => d.toISOString().slice(0, 10);
+// Local wall-clock date AND time: the date used to be UTC while the time was local, so on a Pacific PC a session at
+// 11:10 on Nov 30 was filed as "2026-11-30 11:10" while UTC was already 19:10, and comparisons against UTC stamps
+// (intel's rollback check) skipped every session for most of the day.
+const pad = (n) => String(n).padStart(2, '0');
+const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** "YYYY-MM-DD HH:MM" in local time, the same form journal entries are parsed back as. */
+const localStamp = (d = new Date()) => `${day(d)} ${hhmm(d)}`;
 const hhmm = (d = new Date()) => d.toTimeString().slice(0, 5);
 const safe = (s) => String(s || '').replace(/[^a-z0-9-]/gi, '').slice(0, 80);
 
@@ -85,4 +91,4 @@ function projectForFolder(vault, cwd) {
   return files.some((f) => f === base + '.md') ? base : undefined;
 }
 
-module.exports = { append, line, session, projectForFolder, fileFor };
+module.exports = { append, line, session, projectForFolder, fileFor, localStamp };

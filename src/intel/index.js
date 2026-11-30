@@ -167,7 +167,7 @@ const engine = {
     const res = [];
     for (const x of this.all(store.vault).filter((y) => y.status === 'applied' && y.kind === 'instruction' && y.baseline)) {
       const type = (x.baseline.metric || '').replace(/ failure rate$/, '');
-      const since = x.appliedAt.slice(0, 10) + ' ' + x.appliedAt.slice(11, 16);
+      const since = require('../journal').localStamp(new Date(x.appliedAt)); // journal times are local
       const now = this.failureRate(store, x.project, type, since);
       if (now.sessions < 5) { res.push({ id: x.id, waiting: 5 - now.sessions }); continue; }
       const all = this.all(store.vault); const y = all.find((z) => z.id === x.id);

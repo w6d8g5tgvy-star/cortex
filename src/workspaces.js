@@ -55,6 +55,10 @@ function save(repoDir, data) {
 }
 const findEntry = (data, h) => { const id = typeof h === 'string' ? h : h && h.id; return data.workspaces.find((w) => w.id === id); };
 const isActive = (w) => w.leaseExpires > clock();
+// Read-modify-write of the registry under a cross-process lock: two agents opening workspaces at the same moment must
+// not both pass the scope check, and an integrate/close must not overwrite an entry another process just added.
+function locked(repoDir, fn) { const { withFileLock } = require('./store'); return withFileLock(regPaths(repoDir).file, fn, { timeoutMs: 60000, staleMs: 120000 }); }
+function mutate(repoDir, id, fn) { return locked(repoDir, () => { const d = load(repoDir); const w = d.workspaces.find((x) => x.id === id); if (w) fn(w, d); save(repoDir, d); return w; }); }
 function mustFind(repoDir, handle) {
   const data = load(repoDir);
   const w = findEntry(data, handle);
@@ -116,10 +120,13 @@ function gitChanges(w) {
 const dirtyFiles = (w) => git(w.path, ['status', '--porcelain', '-z']).out.split('\0').filter(Boolean).map((l) => l.slice(3));
 
 // ---- API ----
-function open(repoDir, { taskId, agent, session, files = [], leaseMs = DEFAULT_LEASE_MS } = {}) {
-  if (!taskId) throw new Error('taskId required');
+function open(repoDir, opts = {}) {
+  if (!opts.taskId) throw new Error('taskId required');
   repoDir = path.resolve(repoDir);
   if (!fs.existsSync(repoDir)) throw new Error(`no such folder: ${repoDir}`);
+  return locked(repoDir, () => openLocked(repoDir, opts));
+}
+function openLocked(repoDir, { taskId, agent, session, files = [], leaseMs = DEFAULT_LEASE_MS } = {}) {
   const scope = [].concat(files).map(norm);
   const data = load(repoDir);
   const now = clock();
@@ -162,10 +169,8 @@ function open(repoDir, { taskId, agent, session, files = [], leaseMs = DEFAULT_L
 }
 
 function renew(repoDir, handle, { leaseMs = DEFAULT_LEASE_MS } = {}) {
-  const { data, w } = mustFind(repoDir, handle);
-  w.leaseExpires = clock() + leaseMs;
-  save(repoDir, data);
-  return pub(w);
+  const { w } = mustFind(repoDir, handle);
+  return pub(mutate(repoDir, w.id, (x) => { x.leaseExpires = clock() + leaseMs; }));
 }
 
 function changes(handle) {
@@ -209,8 +214,7 @@ function integrate(repoDir, handle, { target, runTests } = {}) {
     if (git(repoDir, ['rev-parse', 'HEAD']).out.trim() !== before) git(repoDir, ['reset', '--hard', before]);
     return { ok: false, conflicts, error: conflicts.length ? 'merge conflict; target left untouched' : `merge failed: ${(m.err || m.out).trim()}`, head: before };
   }
-  w.target = target;
-  save(repoDir, data);
+  mutate(repoDir, w.id, (x) => { x.target = target; });
   return { ok: true, merged: true, head: git(repoDir, ['rev-parse', 'HEAD']).out.trim(), previous: before };
 }
 
@@ -231,16 +235,16 @@ function integrateCopy(repoDir, data, w, runTests) {
     if (c.status === 'deleted') fs.rmSync(t, { force: true });
     else { fs.mkdirSync(path.dirname(t), { recursive: true }); fs.copyFileSync(path.join(w.path, c.file), t); }
   }
-  w.baseHashes = {};
-  for (const f of walk(w.path)) w.baseHashes[f] = hashFile(path.join(w.path, f));
-  save(repoDir, data);
+  const hashes = {};
+  for (const f of walk(w.path)) hashes[f] = hashFile(path.join(w.path, f));
+  mutate(repoDir, w.id, (x) => { x.baseHashes = hashes; });
   return { ok: true, merged: list.length > 0, files: list };
 }
 
 function close(repoDir, handle, { removeBranch = false, force = false } = {}) {
   repoDir = path.resolve(repoDir);
   const { data, w } = mustFind(repoDir, handle);
-  const drop = () => { data.workspaces = data.workspaces.filter((x) => x.id !== w.id); save(repoDir, data); };
+  const drop = () => locked(repoDir, () => { const d = load(repoDir); d.workspaces = d.workspaces.filter((x) => x.id !== w.id); save(repoDir, d); });
   if (w.mode === 'copy') {
     const pending = copyChanges(w);
     if (pending.length && !force) return { ok: false, error: 'workspace has changes that were not integrated', changes: pending.map((c) => c.file) };
