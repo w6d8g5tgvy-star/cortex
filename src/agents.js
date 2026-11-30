@@ -216,9 +216,16 @@ const TOOLS = {
   codex: { label: 'Codex', agent: 'codex', env: 'CORTEX_CODEX_BIN', name: 'codex' },
 };
 
+// On Windows a script with a "#!/usr/bin/env node" line can't be executed directly (Mac/Linux use the line);
+// run such scripts with Node, as the OS would elsewhere. (A Linux-written test fake was "not installed" on Windows.)
+function nodeShebang(bin) {
+  if (process.platform !== 'win32' || /\.(exe|cmd|bat|com|ps1)$/i.test(bin)) return false;
+  try { const fd = fs.openSync(bin, 'r'); const b = Buffer.alloc(80); const n = fs.readSync(fd, b, 0, 80, 0); fs.closeSync(fd); return /^#!.*\bnode\b/.test(b.subarray(0, n).toString('utf8').split('\n')[0]); } catch { return false; }
+}
+
 function spawnAgent(bin, args, options) {
   const win = process.platform === 'win32';
-  const nodeWrapper = /\.js$/i.test(bin);
+  const nodeWrapper = /\.js$/i.test(bin) || nodeShebang(bin);
   const commandScript = win && /\.(?:cmd|bat)$/i.test(bin);
   if (nodeWrapper) return spawn(process.execPath, [bin, ...args], options);
   if (!commandScript) return spawn(bin, args, options);
@@ -236,12 +243,13 @@ class AgentRunner {
     for (const [k, t] of Object.entries(TOOLS)) {
       const custom = conf[k + 'Path'] || process.env[t.env];
       let found = null;
+      // A path the user set explicitly wins: if it doesn't exist, say so instead of quietly running some other copy.
       if (custom) found = fs.existsSync(custom) ? custom : null;
-      if (!found) { const w = await which(t.name); if (w && fs.existsSync(w)) found = w; }
-      if (!found) found = CANDIDATES[k].find((c) => fs.existsSync(c)) || null;
-      if (!found && k === 'codex') found = await windowsAppCodex();
+      if (!found && !custom) { const w = await which(t.name); if (w && fs.existsSync(w)) found = w; }
+      if (!found && !custom) found = CANDIDATES[k].find((c) => fs.existsSync(c)) || null;
+      if (!found && !custom && k === 'codex') found = await windowsAppCodex();
       this.resolved[k] = found;
-      out[k] = { label: t.label, installed: !!found, path: found, custom: custom || null, help: found ? null : INSTALL_HELP[k] };
+      out[k] = { label: t.label, installed: !!found, path: found, custom: custom || null, help: found ? null : custom ? `The ${t.label} path you set (${custom}) doesn't exist. Fix it in Settings → Agent control, or clear it to find ${t.label} automatically.` : INSTALL_HELP[k] };
     }
     return out;
   }
