@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "cortex-os",
   "version": "2.4.0",
   "description": "Local AI project manager and memory vault (Obsidian-compatible Markdown) with a built-in MCP server for AI agents.",
