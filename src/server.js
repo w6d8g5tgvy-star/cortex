@@ -1113,7 +1113,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     }
     if (p === '/api/upload' && m === 'POST') {
       const chunks = []; let n = 0;
-      for await (const c of req) { n += c.length; if (n > require('./uploads').MAX) return send(res, 413, { error: 'Files can be up to 10 MB' }); chunks.push(c); }
+      for await (const c of req) { n += c.length; if (n > require('./uploads').MAX) return send(res, 413, { error: `Files can be up to ${require('./uploads').MAX_MB} MB` }); chunks.push(c); }
       try { const r = require('./uploads').save(store, { name: decodeURIComponent(req.headers['x-filename'] || ''), data: Buffer.concat(chunks), project: req.headers['x-project'] || undefined, task: req.headers['x-task'] || undefined }); store.log({ agent, action: 'file.upload', summary: `Added file ${r.name} (${Math.round(r.size / 1024)} KB)`, project: req.headers['x-project'] || undefined }); return send(res, 201, r); } catch (e) { return send(res, 400, { error: e.message }); }
     }
     if (p === '/api/ux' && m === 'POST') { if (!conf().ux.measure) return send(res, 200, { ok: false, measuring: false }); const b = await json(); return send(res, 200, require('./uploads').uxRecord(vault, b.events)); }

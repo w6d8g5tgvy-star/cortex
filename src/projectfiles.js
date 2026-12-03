@@ -20,7 +20,8 @@ const { Repo, newKey, writeAtomic } = require('./smartsave/repo');
 const { withFileLock } = require('./store');
 const { SECRET_NAME, SECRET_DIRS, secretIn } = require('./smartsave/scan');
 
-const DEFAULTS = { maxFileBytes: 25 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024 };
+// CORTEX_MAX_FILE_MB raises/lowers the per-file cap (default 25 MB)
+const DEFAULTS = { maxFileBytes: (Number(process.env.CORTEX_MAX_FILE_MB) > 0 ? Math.min(1024, Number(process.env.CORTEX_MAX_FILE_MB)) : 25) * 1024 * 1024, quotaBytes: 500 * 1024 * 1024 };
 const CHUNK = { min: 16 * 1024, mask: 0xffff, max: 256 * 1024 }; // ~64 KB average
 const hooks = {}; // test-only fault injection: hooks.afterBlobs() runs after chunks are stored, before the meta commit
 
