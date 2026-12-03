@@ -1417,6 +1417,18 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
         return send(res, 200, jobsMod.get(vault, j.id));
       } catch (e) { return send(res, 404, { error: e.message }); }
     }
+    // Scoped grants for outside AIs (2.7). Creating one is local-only; anyone signed in to the dashboard may revoke.
+    if (p === '/api/grants' && m === 'GET') return send(res, 200, { grants: require('./grants').list(vault), requireGrant: conf().agents.requireGrant === true });
+    if (p === '/api/grants' && m === 'POST') {
+      if (!localOnly()) return;
+      const b = await json();
+      try { const g = require('./grants').create(vault, b, 'you'); store.log({ agent: 'you', action: 'grant.create', summary: `Gave ${g.agent} a grant for ${g.projects.join(', ')} (${g.maxConcurrent} at once, ${g.jobsPerDay}/day, ${g.maxMinutesPerJob} min/job${g.autoApprove ? ', no per-job approval' : ''}) until ${g.expiresAt.slice(0, 10)}`, ref: g.id }); return send(res, 201, g); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (p === '/api/grants/revoke' && m === 'POST') {
+      const b = await json();
+      try { const g = require('./grants').revoke(vault, b.id, 'you'); store.log({ agent: 'you', action: 'grant.revoke', summary: `Revoked ${g.agent}'s grant ${g.id}`, ref: g.id }); return send(res, 200, g); } catch (e) { return send(res, 404, { error: e.message }); }
+    }
+    if (p === '/api/grants/require' && m === 'POST') { if (!localOnly()) return; const b = await json(); settingsMod.update(vault, { agents: { requireGrant: b.on === true } }); return send(res, 200, { requireGrant: b.on === true }); }
     if (p === '/api/jobs/stop' && m === 'POST') { const b = await json(); try { const j = jobsMod.requestStop(vault, b.id); if (j.device === 'local' && j.runId) runner.stop(j.runId); return send(res, 200, j); } catch (e) { return send(res, 404, { error: e.message }); } }
 
     // ---- agent control ----

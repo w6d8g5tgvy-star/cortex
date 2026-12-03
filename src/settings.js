@@ -9,7 +9,7 @@ const DEFAULTS = () => ({
   updates: { auto: true, source: (pkg.cortex && pkg.cortex.updateSource) || '', checkHours: 6 },
   remote: { enabled: false, token: '' },
   screen: { enabled: false, watch: [] },
-  agents: { enabled: false, folders: [], permission: 'acceptEdits', maxMinutes: 120, saveGate: true, phoneApprovals: false, approvalWaitSeconds: 120, instructions: '' },
+  agents: { enabled: false, folders: [], permission: 'acceptEdits', maxMinutes: 120, saveGate: true, phoneApprovals: false, approvalWaitSeconds: 120, instructions: '', requireGrant: false },
   connector: { token: '', tunnel: false, provider: 'cloudflare', lastUrl: '' },
   search: { semantic: true, model: 'nomic-embed-text' },
   backups: { daily: true },

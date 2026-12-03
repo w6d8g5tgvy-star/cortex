@@ -58,7 +58,8 @@ try {
   const c2 = tool('agent_job_cancel').run({ id: a.id }, as('chatgpt'));
   assert.strictEqual(c2.id, a.id, 'cancel twice is safe');
   assert.ok(store.recentActivity({ limit: 20 }).some((x) => x.action === 'agent.job.cancel' && x.ref === a.id), 'cancel is audited');
-  const q = tool('agent_job_cancel').run({ id: other.id }, as('chatgpt'));
+  const q = tool('agent_job_cancel').run({ id: other.id }, as('codex'));
+  assert.throws(() => tool('agent_job_cancel').run({ id: a.id }, as('codex')), /only cancel jobs you started/);
   assert.strictEqual(q.state, 'cancelled'); assert.strictEqual(q.terminal, true);
   ok('cancel stops a running job (stop flag) and cancels a waiting one at once; idempotent and logged');
 

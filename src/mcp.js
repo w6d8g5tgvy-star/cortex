@@ -561,9 +561,18 @@ function buildTools(store) {
           device = d.id; deviceName = d.name;
         }
         const task = a.task ? store.must(a.task).id : undefined;
-        const j = jobs.create(store.vault, { device, deviceName, tool: a.tool || 'claude', model: a.model, prompt: a.prompt, project: a.project ? store.resolveProject(a.project) : undefined, task, from: ctx.agent, needsApproval: conf.autoApproveAgentLaunch !== true, idempotencyKey: a.idempotency_key, maxMinutes: a.max_minutes });
+        const prev = jobs.findIdem(store.vault, ctx.agent, a.idempotency_key);
+        if (prev) return { ...jobs.view(prev), reused: true, message: 'A job with this idempotency_key already exists; nothing new was started.' };
+        const project = a.project ? store.resolveProject(a.project) : undefined;
+        const tool = a.tool || 'claude';
+        let auth;
+        try {
+          auth = require('./grants').authorize(store.vault, { agent: ctx.agent, project, computer: device === 'local' ? 'this computer' : deviceName, model: a.model, tool, maxMinutes: a.max_minutes, jobs: jobs.list(store.vault, { limit: 500 }), requireGrant: conf.requireGrant === true });
+        } catch (e) { store.log({ agent: ctx.agent, action: 'agent.launch.denied', summary: `Launch refused: ${e.message.slice(0, 200)}`, project }); throw e; }
+        const needsApproval = auth.grant ? auth.needsApproval : conf.autoApproveAgentLaunch !== true;
+        const j = jobs.create(store.vault, { device, deviceName, tool, model: a.model, prompt: a.prompt, project, task, from: ctx.agent, needsApproval, idempotencyKey: a.idempotency_key, maxMinutes: auth.grant ? auth.maxMinutes : a.max_minutes, grant: auth.grant ? auth.grant.id : undefined });
         if (j.reused) return { ...jobs.view(j), reused: true, message: 'A job with this idempotency_key already exists; nothing new was started.' };
-        store.log({ agent: ctx.agent, action: 'agent.launch.request', summary: `Asked to run ${j.tool === 'codex' ? 'Codex' : 'Claude Code'} on ${deviceName}: ${String(j.prompt).slice(0, 120)}`, project: j.project, ref: j.id });
+        store.log({ agent: ctx.agent, action: 'agent.launch.request', summary: `Asked to run ${j.tool === 'codex' ? 'Codex' : 'Claude Code'} on ${deviceName}${j.grant ? ` (grant ${j.grant}${needsApproval ? '' : ', auto-approved'})` : ''}: ${String(j.prompt).slice(0, 120)}`, project: j.project, ref: j.id });
         return { ...jobs.view(j), message: j.status === 'needs-approval' ? 'Sent to the user for approval (Cortex → Agents, or their phone). Check with agent_jobs.' : 'Queued.' };
       },
     },
@@ -622,10 +631,23 @@ function buildTools(store) {
       run: (a, ctx) => {
         const jobs = require('./jobs');
         const before = jobs.get(store.vault, a.id); if (!before) throw new Error('Unknown job id');
+        if (before.from !== ctx.agent) throw new Error('You can only cancel jobs you started. To stop everything, use pause_work.');
         const j = jobs.requestStop(store.vault, a.id);
         if (j.updated !== before.updated) store.log({ agent: ctx.agent, action: 'agent.job.cancel', summary: `Asked to stop job ${j.id}${a.reason ? ': ' + String(a.reason).slice(0, 160) : ''}`, project: j.project, ref: j.id });
         const v = jobs.view(j);
         return { ...v, message: v.terminal ? `The job is ${v.state}.` : 'Stop requested; the computer running it stops it within seconds. Check with agent_jobs.' };
+      },
+    },
+    {
+      name: 'my_grant',
+      description: 'Your own scope for starting agents: which projects, computers, models and tools, how many jobs at once and per day, minutes per job, whether jobs need per-job approval, and when the grant expires. Read-only: only the user can create, widen or revoke grants.',
+      inputSchema: { type: 'object', properties: {} },
+      run: (a, ctx) => {
+        const G = require('./grants');
+        const { active, inactive } = G.forAgent(store.vault, ctx.agent);
+        const conf = settings.load(store.vault).agents;
+        if (active) return { grant: G.view(active) };
+        return { grant: null, last: inactive[0] ? G.view(inactive[0]) : undefined, message: conf.requireGrant === true ? 'You have no active grant, so you cannot start agents. Ask the user for one.' : 'You have no grant: every job you request waits for the user\'s approval.' };
       },
     },
     {
@@ -637,7 +659,10 @@ function buildTools(store) {
         if (require('./pause').get(store.vault)) throw new Error('Cortex work is paused by the user. No agents can be started until they resume it.');
         const conf = settings.load(store.vault).agents;
         if (!conf.enabled) throw new Error('Starting agents is turned off on the main computer (Settings → Agent control).');
-        const j = jobs.retry(store.vault, a.id, { from: ctx.agent, needsApproval: conf.autoApproveAgentLaunch !== true, reason: a.reason });
+        const orig = jobs.get(store.vault, a.id); if (!orig) throw new Error('Unknown job id');
+        if (orig.from !== ctx.agent) throw new Error('You can only retry jobs you started.');
+        const auth = require('./grants').authorize(store.vault, { agent: ctx.agent, project: orig.project, computer: orig.device === 'local' ? 'this computer' : orig.deviceName, model: orig.model, tool: orig.tool, maxMinutes: orig.maxMinutes, jobs: jobs.list(store.vault, { limit: 500 }), requireGrant: conf.requireGrant === true });
+        const j = jobs.retry(store.vault, a.id, { from: ctx.agent, needsApproval: auth.grant ? auth.needsApproval : conf.autoApproveAgentLaunch !== true, reason: a.reason, grant: auth.grant ? auth.grant.id : undefined });
         store.log({ agent: ctx.agent, action: 'agent.job.retry', summary: `Asked to retry job ${a.id} as ${j.id} (attempt ${j.attempt})`, project: j.project, ref: j.id });
         return { ...jobs.view(j), message: j.status === 'needs-approval' ? 'Retry sent to the user for approval.' : 'Retry queued.' };
       },
