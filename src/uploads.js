@@ -8,13 +8,15 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MAX = 10 * 1024 * 1024;
+// Upload cap: 50 MB by default, raise or lower with CORTEX_MAX_UPLOAD_MB (the request is read in memory, so keep it sane).
+const MAX = Math.max(1, Math.min(1024, Number(process.env.CORTEX_MAX_UPLOAD_MB) || 50)) * 1024 * 1024;
+const MAX_MB = Math.round(MAX / 1048576);
 const OK_EXT = new Set(['.txt', '.md', '.markdown', '.json', '.csv', '.log', '.yaml', '.yml', '.xml', '.html', '.css', '.js', '.ts', '.py', '.lua', '.luau', '.java', '.cs', '.go', '.rs', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.pdf']);
 const TEXT_EXT = new Set(['.txt', '.md', '.markdown', '.json', '.csv', '.log', '.yaml', '.yml', '.xml', '.html', '.css', '.js', '.ts', '.py', '.lua', '.luau', '.java', '.cs', '.go', '.rs', '.svg']);
 
 function save(store, { name, data, project, task }) {
   if (!Buffer.isBuffer(data) || !data.length) throw new Error('Empty file');
-  if (data.length > MAX) throw new Error('Files can be up to 10 MB');
+  if (data.length > MAX) throw new Error(`Files can be up to ${MAX_MB} MB`);
   const ext = path.extname(String(name || '')).toLowerCase();
   if (!OK_EXT.has(ext)) throw new Error(`"${ext || 'no extension'}" files aren't accepted (allowed: text, code, Markdown, images, PDF)`);
   if (TEXT_EXT.has(ext)) { const s = require('./smartsave/scan').secretIn(data); if (s) throw new Error(`This file contains ${s}; it was not uploaded. Remove the secret first.`); }
@@ -62,4 +64,4 @@ function uxReport(vault) {
   return { measuring: true, since: d.since, topPages: Object.entries(d.pages).sort((a, b) => b[1] - a[1]).slice(0, 6), flows, errors: d.errors, commands: d.commands, suggestions: s };
 }
 
-module.exports = { save, uxRecord, uxReport, MAX, OK_EXT };
+module.exports = { save, uxRecord, uxReport, MAX, MAX_MB, OK_EXT };

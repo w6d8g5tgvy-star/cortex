@@ -18,9 +18,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.throws(() => up.save(st, { name: 'tool.exe', data: Buffer.from('MZ') }), /aren't accepted/);
   assert.throws(() => up.save(st, { name: 'run.sh', data: Buffer.from('rm -rf') }), /aren't accepted/);
   assert.throws(() => up.save(st, { name: 'conf.json', data: Buffer.from('{"k":"ghp_' + 'a'.repeat(36) + '"}') }), /contains a GitHub token/);
-  assert.throws(() => up.save(st, { name: 'big.txt', data: Buffer.alloc(11 * 1024 * 1024, 97) }), /10 MB/);
+  assert.throws(() => up.save(st, { name: 'big.txt', data: Buffer.alloc(up.MAX + 1, 97) }), new RegExp(up.MAX_MB + ' MB'));
   const evil = up.save(st, { name: '../../evil.md', data: Buffer.from('x') }); assert.ok(evil.path.startsWith('attachments/inbox/') && !evil.path.includes('..'), 'file names can\'t escape the attachments folder');
-  ok('uploads: text/code/images/PDF only, programs and scripts refused, secrets refused, 10 MB limit, safe names; linked from a note or the task');
+  ok('uploads: text/code/images/PDF only, programs and scripts refused, secrets refused, size limit (default 50 MB, CORTEX_MAX_UPLOAD_MB), safe names; linked from a note or the task');
 
   up.uxRecord(v, [{ type: 'page', key: '#/home' }, { type: 'click', key: 'cc-panel' }, { type: 'command', ok: false }, { type: 'command', ok: false }, { type: 'command', ok: false }, { type: 'flow-end', key: 'pair-phone', ms: 90000, steps: 9 }, { type: 'secret', key: 'x' }, { type: 'click', key: 'my password is hunter2!' }]);
   const rep = up.uxReport(v);

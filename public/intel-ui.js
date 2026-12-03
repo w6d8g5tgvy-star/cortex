@@ -283,13 +283,13 @@
     const taskId = (document.querySelector('[data-act="send-agent"][data-task]') || {}).dataset?.task;
     const project = S.route[0] === 'projects' ? S.route[1] : ((document.querySelector('#t-proj') || {}).value || '');
     for (const f of [...e.dataTransfer.files].slice(0, 10)) {
-      if (f.size > 10 * 1024 * 1024) { toast(`${f.name}: files can be up to 10 MB`, true); continue; }
+      if (f.size > 50 * 1024 * 1024) { toast(`${f.name}: files can be up to 50 MB`, true); continue; }
       toast(`Uploading ${f.name}…`);
       try { const r = await fetch('/api/upload', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name), ...(project ? { 'X-Project': project } : {}), ...(taskId ? { 'X-Task': taskId } : {}) }, body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); toast(`Added ${j.name}${taskId ? ' to the task' : project ? ' to the project' : ''}`); } catch (err) { fail(err); }
     }
     if (typeof refresh === 'function') refresh();
   });
-  const dz = document.createElement('style'); dz.textContent = 'body.dz-on::after{content:"Drop files to add them (up to 10 MB: text, code, images, PDF)";position:fixed;inset:12px;border:2px dashed rgba(124,92,255,.8);border-radius:18px;display:grid;place-items:center;font:600 18px system-ui;color:#fff;background:rgba(10,8,30,.75);z-index:90;pointer-events:none}'; document.head.appendChild(dz);
+  const dz = document.createElement('style'); dz.textContent = 'body.dz-on::after{content:"Drop files to add them (up to 50 MB: text, code, images, PDF)";position:fixed;inset:12px;border:2px dashed rgba(124,92,255,.8);border-radius:18px;display:grid;place-items:center;font:600 18px system-ui;color:#fff;background:rgba(10,8,30,.75);z-index:90;pointer-events:none}'; document.head.appendChild(dz);
 
   // ---------------- welcome tour (first run; skippable) ----------------
   async function onboarding() {
