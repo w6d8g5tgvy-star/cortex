@@ -117,5 +117,18 @@ const plan = (s, workers = 2) => team.createRun(s, { project: 'shop', workers, t
     const before = rn.calls.length; tl.pass(s, rn); assert.strictEqual(rn.calls.length, before, 'no retry launched');
     ok('permission failure: blocked at once and the user asked (no wasted retries)');
   }
+  {
+    // the AI account hit its usage limit: not the task's fault -> requeued without a failure, run waits, then resumes
+    const { s } = mk(); const r = plan(s, 2); tl.approve(s, r.runId, { by: 'you' }); const rn = fake();
+    tl.pass(s, rn);
+    const t = team.get(s, r.runId).tasks[0];
+    team.report(s, r.runId, { taskId: t.id, ok: false, summary: "worker exited without team_report (error: You've hit your 5-hour limit · resets 3:40pm)" });
+    let run = team.get(s, r.runId);
+    assert.strictEqual(run.tasks[0].fails, 0, 'usage limit is not a task failure'); assert.strictEqual(run.tasks[0].status, 'queued'); assert.ok(run.limit_until > Date.now());
+    const before = rn.calls.length; tl.pass(s, rn); assert.strictEqual(rn.calls.length, before, 'nothing launched while waiting out the limit');
+    team.update(s, r.runId, (x) => { x.limit_until = Date.now() - 1; }); // limit window over
+    tl.pass(s, rn); assert.strictEqual(rn.calls.length, before + 1, 'resumes after the wait');
+    ok('usage limit: requeued without a failure, run waits, then resumes');
+  }
   console.log(`\nteamlaunch: ${passed} passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

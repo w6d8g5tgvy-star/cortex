@@ -109,7 +109,18 @@ const finishCheck = (run) => { run.finished = !run.tasks.some((t) => t.status ==
 // Retrying on another worker cannot fix a missing permission (found in the first real benchmark: 4 tasks x 3 attempts
 // all failed with "command needs approval"), so such failures go to the user at once instead of using up retries.
 const NEEDS_PERMISSION = /\b(approval|permission|not allowed|denied)\b.*\b(command|bash|shell|tool|git|node|run)|\b(command|bash|shell|tool|git|node)\b.*\b(approval|permission|denied|not allowed)\b/i;
+// The AI account ran out of usage ("You've hit your 5-hour limit", rate limits): every worker would fail the same way,
+// so this is not the task's fault. Seen in the real benchmark: 12 instant failures blocked all 4 tasks. Instead the
+// task goes back to the queue unchanged and the whole run waits (LIMIT_WAIT_MS), then tries again.
+const USAGE_LIMIT = /hit your .{0,20}limit|usage limit|rate limit|limit reached|quota exceeded|overloaded|resets? (at )?\d{1,2}(:\d\d)?\s*(am|pm)/i;
+const LIMIT_WAIT_MS = 30 * 60000;
 function failTask(store, run, ts, slotName, why, at) {
+  if (USAGE_LIMIT.test(String(why || ''))) {
+    const s = run.slots.find((x) => x.slot === slotName); if (s && s.task === ts.id) s.task = null;
+    ts.status = 'queued'; run.limit_until = Number(at) + LIMIT_WAIT_MS; run.limit_why = String(why).slice(0, 300);
+    store.update(ts.id, { status: 'todo', assignee: null, owner_session: null, append: `**${iso(at).slice(0, 16).replace('T', ' ')} · Team run ${run.id}:** the AI account hit a usage limit (${String(why).slice(0, 160)}). Not counted as a failure; the run waits and tries again.` });
+    return;
+  }
   const s = run.slots.find((x) => x.slot === slotName); if (s && s.task === ts.id) s.task = null;
   ts.fails++; if (slotName && !ts.bad_slots.includes(slotName)) ts.bad_slots.push(slotName);
   const stamp = `**${iso(at).slice(0, 16).replace('T', ' ')} · Team run ${run.id}:**`;
@@ -142,6 +153,7 @@ function tick(store, runId, opts = {}) {
       if (!dry) failTask(store, run, byId(run, s.task), s.slot, `worker ${s.slot} sent no heartbeat for ${Math.round(run.lease_ms / 60000)} min`, at);
     }
     const isSpent = (n) => n >= (run.budget.maxRuns || Infinity) || !!(run.budget.maxMinutes && at - run.started >= run.budget.maxMinutes * 60e3);
+    if (run.limit_until && at < run.limit_until) { out.limited = { until: new Date(run.limit_until).toISOString(), why: run.limit_why }; if (!dry) save(vault, run); return out; }
     const want = []; let n = run.runs;
     for (const s of run.slots) {
       if (s.task && !out.released.some((r) => r.slot === s.slot)) continue; // busy
