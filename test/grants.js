@@ -51,6 +51,14 @@ const launch = (args, agent = 'connector app') => tool('agent_launch').run(args,
   assert.throws(() => launch({ prompt: 'x', project: 'demo', tool: 'codex' }), /codex is outside your grant/);
   assert.throws(() => launch({ prompt: 'x', project: 'demo', max_minutes: 60 }), /above your grant's limit of 15/);
   assert.ok(store.recentActivity({ limit: 20 }).some((x) => x.action === 'agent.launch.denied'), 'denials are audited');
+  assert.throws(() => launch({ prompt: 'x', project: 'does-not-exist' }), /outside your grant/, 'unknown projects do not reveal which projects exist');
+  // Through the real JSON-RPC path: `model` on agent_launch is the WORKER's model and must reach the grant check
+  // (it used to be stripped as "the caller's own model", so a model limit could be bypassed).
+  const m = createMcp(store); const sess = {};
+  await m.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'connector app' } } }, sess);
+  const viaRpc = await m.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'agent_launch', arguments: { prompt: 'x', project: 'demo', model: 'claude-opus-5-5' } } }, sess);
+  assert.ok(viaRpc.result.isError && /Model .* outside your grant/.test(viaRpc.result.content[0].text), 'worker model is checked over MCP: ' + JSON.stringify(viaRpc.result));
+  assert.notStrictEqual(sess.model, 'claude-opus-5-5', 'the worker model is not recorded as the caller\'s model');
   ok('out-of-scope project, model, tool and time limit are refused and logged');
 
   const a = launch({ prompt: 'Build the thing', project: 'demo' });

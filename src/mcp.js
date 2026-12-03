@@ -563,7 +563,7 @@ function buildTools(store) {
         const task = a.task ? store.must(a.task).id : undefined;
         const prev = jobs.findIdem(store.vault, ctx.agent, a.idempotency_key);
         if (prev) return { ...jobs.view(prev), reused: true, message: 'A job with this idempotency_key already exists; nothing new was started.' };
-        const project = a.project ? store.resolveProject(a.project) : undefined;
+        const project = (() => { try { return a.project ? store.resolveProject(a.project) : undefined; } catch (e) { const ag = require('./grants').forAgent(store.vault, ctx.agent).active; if (ag) throw new Error(`Project "${a.project}" is outside your grant (allowed: ${ag.projects.join(', ')}).`); throw e; } })();
         const tool = a.tool || 'claude';
         let auth;
         try {
@@ -685,7 +685,7 @@ function buildTools(store) {
         const conf = settings.load(store.vault).agents;
         if (!conf.enabled) throw new Error('Starting agents is turned off on the main computer (Settings → Agent control).');
         if (require('./pause').get(store.vault)) throw new Error('Cortex work is paused by the user. Nothing can be started until they resume it.');
-        const project = store.resolveProject(a.project);
+        const project = (() => { try { return a.project ? store.resolveProject(a.project) : undefined; } catch (e) { const ag = require('./grants').forAgent(store.vault, ctx.agent).active; if (ag) throw new Error(`Project "${a.project}" is outside your grant (allowed: ${ag.projects.join(', ')}).`); throw e; } })();
         if (a.idempotency_key) { const prev = GR.list(store.vault).find((x) => x.idem === String(a.idempotency_key) && x.from === ctx.agent && Date.now() - Date.parse(x.created) < 86400000); if (prev) return { ...GR.report(prev), reused: true }; }
         const busy = [...require('./jobs').list(store.vault, { limit: 500 }), ...GR.list(store.vault).map((r) => ({ from: r.from, created: r.created, status: GR.TERMINAL.includes(r.state) ? (r.state === 'rejected' ? 'rejected' : 'done') : 'running' }))];
         let auth;
@@ -1063,10 +1063,15 @@ function createMcp(store) {
         const tool = byName.get(params.name);
         if (!tool) return fail(id, -32602, `Unknown tool: ${params.name}`);
         const { model: saidModel, ...args } = params.arguments || {};
+        // Tools that start work (agent_launch, goal_start) have their OWN `model` field: the model for the worker. Pass it
+        // through and do not record it as the caller's model (before 2.7 it was silently dropped, so a model limit in a
+        // grant could not be checked).
+        const ownModel = !MODEL_TOOLS.has(tool.name) && !!(tool.inputSchema && tool.inputSchema.properties && tool.inputSchema.properties.model);
+        if (ownModel && saidModel !== undefined) args.model = saidModel;
         require('./perf-cache').throttledScan(store, Number(process.env.CORTEX_MCP_SCAN_THROTTLE_MS) || 0); // pick up anything the dashboard, hooks or other agents wrote since the last tick. Throttle is opt-in (default 0 = scan every call): a throttle let one agent miss another process's just-written item (test/features.js skills check).
         if (!session.id) session.id = 'mcp-' + crypto.randomBytes(6).toString('hex');
         // MCP has no field for the client's model, so agents say it (optional `model` on any tool); remembered per session.
-        const m = require('./models').cleanModelName(saidModel);
+        const m = ownModel ? null : require('./models').cleanModelName(saidModel);
         if (m && session.model !== m) { session.model = m; if (session.onModel) session.onModel(m); }
         const ctx = { agent: session.agent || 'agent', sessionId: session.id, local: session.local !== false, model: session.model };
         try {
