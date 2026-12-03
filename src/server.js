@@ -1136,6 +1136,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       });
     }
     // ---- timeline, feedback, preferences, shortcuts ----
+    if (p === '/api/morning' && m === 'GET') { const q = Object.fromEntries(u.searchParams); return send(res, 200, { report: require('./morning').report(store, { hours: q.hours, project: q.project || undefined, advanced: q.advanced === '1' }), timeline: require('./morning').timeline(store, { project: q.project || undefined, days: q.days }) }); }
     if (p === '/api/timeline' && m === 'GET') { const q = Object.fromEntries(u.searchParams); return send(res, 200, require('./userprefs').timeline(store, { ...q, limit: Math.min(300, Number(q.limit) || 100) })); }
     if (p === '/api/feedback' && m === 'POST') { const b = await json(); try { return send(res, 201, require('./userprefs').addFeedback(store, b, agent)); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (p === '/api/feedback' && m === 'GET') return send(res, 200, { items: require('./userprefs').listFeedback(vault).slice(0, 100) });
