@@ -1182,6 +1182,8 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       const b = await json(); const I = require('./intel');
       try {
         if (b.action === 'scan') { const mined = I.failures.mine(store); const props = I.engine.proposeFromFailures(store); return send(res, 200, { mined, proposed: props.length }); }
+        if (b.action === 'detect') { const w = I.engine.detect(store); const props = I.engine.proposeFromWeaknesses(store, w); return send(res, 200, { weaknesses: w, proposed: props.length }); }
+        if (b.action === 'experiment') return send(res, 200, I.engine.experiment(store, b.id, { benchmark: b.benchmark || null })); // never applies: only recommends or rejects
         if (b.action === 'apply') { if (!localOnly()) return; return send(res, 200, I.engine.apply(store, b.id, { by: agent, force: !!b.force })); }
         if (b.action === 'rollback') return send(res, 200, I.engine.rollback(store, b.id, { by: agent, reason: b.reason }));
         if (b.action === 'reject') return send(res, 200, I.engine.reject(vault, b.id, agent));
