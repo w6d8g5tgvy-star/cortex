@@ -128,6 +128,7 @@ function startServer({ store, port, host, token: cliToken }) {
   const runner = new AgentRunner(store);
   // AI team supervisor: launches approved team runs' tasks on free worker slots, reaps workers that exit silently
   require('./teamlaunch').startLoop(store, runner);
+  require('./goalrun').startLoop(store, runner); // 2.7 goal runs: execute, evaluate independently, bounded repair
   const smart = require('./smartsave/service').startService({ vault, store, conf: () => conf(), log: (e) => { try { store.log({ agent: 'cortex', ...e }); } catch { /* best effort */ } }, onChange: () => broadcast({ type: 'smartsave' }) });
   // Fetcher: this server is the one place research jobs run (agents' MCP processes only queue them).
   const fetcher = new Fetcher({ store, runner, broadcast: (ev) => broadcast(ev) });
@@ -1417,6 +1418,12 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
         return send(res, 200, jobsMod.get(vault, j.id));
       } catch (e) { return send(res, 404, { error: e.message }); }
     }
+    // Goal runs and test profiles (2.7). Profiles (fixed commands) are local-only; approve/cancel from any signed-in device.
+    if (p === '/api/goals' && m === 'GET') { const GR = require('./goalrun'); return send(res, 200, { runs: GR.list(vault).slice(0, 30).map(GR.report) }); }
+    if (p === '/api/goals/approve' && m === 'POST') { const b = await json(); const GR = require('./goalrun'); try { const r = b.reject ? GR.reject(vault, b.id, 'you') : GR.approve(vault, b.id, 'you'); store.log({ agent: 'you', action: b.reject ? 'goal.reject' : 'goal.approve', summary: `${b.reject ? 'Declined' : 'Approved'} goal run ${r.id}`, ref: r.id, project: r.project }); return send(res, 200, GR.report(r)); } catch (e) { return send(res, 404, { error: e.message }); } }
+    if (p === '/api/goals/cancel' && m === 'POST') { const b = await json(); const GR = require('./goalrun'); try { const r = GR.cancel(vault, b.id, { by: 'you', runner }); store.log({ agent: 'you', action: 'goal.cancel', summary: `Cancelled goal run ${r.id}`, ref: r.id, project: r.project }); return send(res, 200, GR.report(r)); } catch (e) { return send(res, 404, { error: e.message }); } }
+    if (p === '/api/test-profiles' && m === 'GET') { const pr = u.searchParams.get('project') || ''; return send(res, 200, { project: pr, profiles: require('./goalrun').profiles(vault, pr) }); }
+    if (p === '/api/test-profiles' && m === 'POST') { if (!localOnly()) return; const b = await json(); try { const out = require('./goalrun').setProfiles(vault, b.project, b.profiles); store.log({ agent: 'you', action: 'testprofiles.set', summary: `Test profiles for ${b.project}: ${out.map((x) => x.name + ' = ' + x.command.join(' ')).join('; ') || 'none'}`, project: b.project }); return send(res, 200, { profiles: out }); } catch (e) { return send(res, 400, { error: e.message }); } }
     // Scoped grants for outside AIs (2.7). Creating one is local-only; anyone signed in to the dashboard may revoke.
     if (p === '/api/grants' && m === 'GET') return send(res, 200, { grants: require('./grants').list(vault), requireGrant: conf().agents.requireGrant === true });
     if (p === '/api/grants' && m === 'POST') {

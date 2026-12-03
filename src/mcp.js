@@ -668,6 +668,58 @@ function buildTools(store) {
       },
     },
     {
+      name: 'test_profiles',
+      description: 'The test checks the user approved for a project (name, fixed command, protected test paths, whether held-out tests are used). Goal runs are verified with one of these. Read-only: only the user can add or change them.',
+      inputSchema: { type: 'object', required: ['project'], properties: { project: str('Project slug or title') } },
+      run: (a) => {
+        const project = store.resolveProject(a.project);
+        return { project, profiles: require('./goalrun').profiles(store.vault, project).map((p) => ({ name: p.name, command: p.command.join(' '), protected: p.protect, hidden_tests: !!p.hidden, timeout_sec: p.timeoutSec })) };
+      },
+    },
+    {
+      name: 'goal_start',
+      description: 'Give Cortex a goal to carry out and verify: a worker agent does it in an isolated copy (git worktree) of the project; then Cortex itself runs the user-approved test profile (with held-out tests if configured), checks that tests were not edited, and repairs at most max_repairs times (0-2) before asking the user. The result is a candidate branch plus an evidence report; nothing is merged or released. Needs a grant covering the project (or the user\'s approval). Check with goal_status.',
+      inputSchema: { type: 'object', required: ['goal', 'project', 'profile'], properties: { goal: str('What should be achieved, in plain words'), project: str('Project slug or title'), profile: str('Name of an approved test profile (see test_profiles)'), acceptance: { type: 'array', items: { type: 'string' }, description: 'Acceptance criteria, one per item' }, max_repairs: { type: 'number', description: 'Repair rounds after a failed check, 0-2 (default 1)' }, max_minutes: { type: 'number', description: 'Minutes per attempt (default: your grant\'s limit)' }, model: str('Model (optional, must be allowed by your grant)'), idempotency_key: str('Optional: the same key from you within 24 hours returns the same run') } },
+      run: (a, ctx) => {
+        const GR = require('./goalrun');
+        const conf = settings.load(store.vault).agents;
+        if (!conf.enabled) throw new Error('Starting agents is turned off on the main computer (Settings → Agent control).');
+        if (require('./pause').get(store.vault)) throw new Error('Cortex work is paused by the user. Nothing can be started until they resume it.');
+        const project = store.resolveProject(a.project);
+        if (a.idempotency_key) { const prev = GR.list(store.vault).find((x) => x.idem === String(a.idempotency_key) && x.from === ctx.agent && Date.now() - Date.parse(x.created) < 86400000); if (prev) return { ...GR.report(prev), reused: true }; }
+        const busy = [...require('./jobs').list(store.vault, { limit: 500 }), ...GR.list(store.vault).map((r) => ({ from: r.from, created: r.created, status: GR.TERMINAL.includes(r.state) ? (r.state === 'rejected' ? 'rejected' : 'done') : 'running' }))];
+        let auth;
+        try { auth = require('./grants').authorize(store.vault, { agent: ctx.agent, project, computer: 'this computer', model: a.model, tool: 'claude', maxMinutes: a.max_minutes, jobs: busy, requireGrant: conf.requireGrant === true }); }
+        catch (e) { store.log({ agent: ctx.agent, action: 'goal.denied', summary: `Goal run refused: ${e.message.slice(0, 200)}`, project }); throw e; }
+        const r = GR.create(store.vault, { goal: a.goal, acceptance: a.acceptance || [], project, profile: a.profile, from: ctx.agent, grant: auth.grant ? auth.grant.id : undefined, needsApproval: auth.grant ? auth.needsApproval : true, maxRepairs: a.max_repairs === undefined ? 1 : a.max_repairs, model: a.model, maxMinutes: auth.maxMinutes || a.max_minutes || conf.maxMinutes, idempotencyKey: a.idempotency_key });
+        store.log({ agent: ctx.agent, action: 'goal.start', summary: `Goal run ${r.id}${r.state === 'awaiting_approval' ? ' (waiting for approval)' : ''}: ${String(r.goal).slice(0, 120)}`, project, ref: r.id });
+        return { ...GR.report(r), message: r.state === 'awaiting_approval' ? 'Sent to the user for approval (Cortex → Agents).' : 'Queued. Check with goal_status.' };
+      },
+    },
+    {
+      name: 'goal_status',
+      description: 'Status and evidence of goal runs: state (awaiting_approval, queued, working, evaluating, verified, failed, escalated, cancelled, rejected), each attempt\'s verdict, test result, tamper check and changed files, and metrics (attempts, repairs, minutes, cost, interventions). Without id: your recent runs.',
+      inputSchema: { type: 'object', properties: { id: str('Goal run id (optional)') } },
+      run: (a, ctx) => {
+        const GR = require('./goalrun');
+        if (a.id) { const r = GR.get(store.vault, a.id); if (!r) throw new Error('Unknown goal run id'); return GR.report(r); }
+        return GR.list(store.vault).filter((r) => r.from === ctx.agent).slice(0, 10).map((r) => { const x = GR.report(r); return { id: x.id, state: x.state, goal: x.goal.slice(0, 160), metrics: x.metrics, branch: x.branch }; });
+      },
+    },
+    {
+      name: 'goal_cancel',
+      description: 'Cancel one of your goal runs: the worker agent is stopped and nothing more is started. Safe to call twice.',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Goal run id'), reason: str('Why (optional)') } },
+      run: (a, ctx) => {
+        const GR = require('./goalrun');
+        const r = GR.get(store.vault, a.id); if (!r) throw new Error('Unknown goal run id');
+        if (r.from !== ctx.agent) throw new Error('You can only cancel goal runs you started. To stop everything, use pause_work.');
+        const c = GR.cancel(store.vault, a.id, { by: ctx.agent }); // the server loop stops a still-running worker on its next pass
+        store.log({ agent: ctx.agent, action: 'goal.cancel', summary: `Cancelled goal run ${a.id}${a.reason ? ': ' + String(a.reason).slice(0, 160) : ''}`, project: r.project, ref: a.id });
+        return GR.report(c);
+      },
+    },
+    {
       name: 'smartsave_checkpoints',
       description: 'SmartSave: the latest saved checkpoints of a project (files saved automatically from its folder, with recovery context: task, last step, files touched, blockers, git branch) and where each is backed up. Use it to continue unfinished work, for example after a crash, a limit, or on another computer (ask the user to restore it, or restore with the Cortex dashboard).',
       inputSchema: { type: 'object', required: ['project'], properties: { project: str('Project slug or title'), limit: { type: 'number', description: 'How many (default 5)' } } },
