@@ -33,8 +33,11 @@ function buildBrief(store, { project, task, assignment, runId }) {
     if (p.body && p.body.trim()) lines.push('### Overview', '', clip(p.body, 1500), '');
     const open = store.list('task', { project: p.slug, open: true, limit: 25 });
     if (open.length) lines.push('### Open tasks', '', ...open.map((r) => `- [${r.meta.status}] ${r.title} (${r.id}, ${r.meta.priority || 'medium'})`), '');
-    const notes = store.list('note', { project: p.slug, limit: 15 }).filter((r) => !r.meta.agent_journal);
-    if (notes.length) lines.push(`### Project memories: notes/${p.slug}/ (apply only to this project; read the ones you need with memory_get)`, '', ...notes.map((r) => `- ${r.title} (${r.id})${r.meta.pinned ? ' [pinned]' : ''}: ${(r.meta.fetcher_lesson && require('./fetcher').lessonPreview(r, 300)) || gist(store, r, 120)}`), '');
+    // ranked by relevance to the task + importance/recency/use (memrank); falls back to newest-first
+    let notes;
+    try { notes = require('./memrank').select(store, p.slug, [t && t.title, t && t.body, assignment].filter(Boolean).join('\n'), { limit: 15 }); } catch { notes = store.list('note', { project: p.slug, limit: 15 }).filter((r) => !r.meta.agent_journal); }
+    let stale = new Map(); try { stale = require('./memrank').flaggedIds(store); } catch { /* optional */ }
+    if (notes.length) lines.push(`### Project memories: notes/${p.slug}/ (apply only to this project; read the ones you need with memory_get)`, '', ...notes.map((r) => `- ${r.title} (${r.id})${r.meta.pinned ? ' [pinned]' : ''}${(stale.get(r.id) || []).some((x) => x.kind === 'superseded' || x.kind === 'conflict') ? ' [may be outdated: check before relying on it]' : ''}: ${(r.meta.fetcher_lesson && require('./fetcher').lessonPreview(r, 300)) || gist(store, r, 120)}`), '');
     const journal = store.list('note', { project: p.slug }).find((r) => r.meta.agent_journal);
     if (journal) {
       const recent = String(journal.body).split('\n').filter((l) => /^(- \d\d:\d\d|### |\*\*(Asked|Outcome))/.test(l)).slice(-8);
