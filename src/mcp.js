@@ -639,6 +639,12 @@ function buildTools(store) {
       run: (a, ctx) => require('./team').createRun(store, { ...a, session: ctx.sessionId }),
     },
     {
+      name: 'team_plan',
+      description: 'Plan only (creates nothing): turn an approved goal into a team plan with roles (researcher/builder/tester/reviewer), an automatic independent reviewer per build, a validated dependency graph (cycles are rejected with the cycle path) and a suggested worker count that fits the work and budget. Pass either steps (your decomposition) or shape (feature|bugfix|research|parallel_build). Feed the result tasks to team_create after the user approves.',
+      inputSchema: { type: 'object', required: ['goal'], properties: { goal: str('The approved goal'), shape: str('feature|bugfix|research|parallel_build'), steps: { type: 'array', items: { type: 'object', required: ['title'], properties: { title: str('Step title'), role: str('researcher|builder|tester|reviewer'), description: str('What to do'), acceptance: { type: 'array', items: { type: 'string' } }, depends_on: { type: 'array', items: {} }, scope: { type: 'array', items: { type: 'string' } } } } }, qa: { type: 'boolean', description: 'Add independent review steps (default true)' }, budget: { type: 'object', properties: { maxRuns: { type: 'integer' } } } } },
+      run: (a) => { const pl = require('./planner'); return a.shape ? pl.fromShape(a.shape, a.goal, { qa: a.qa, budget: a.budget }) : pl.planFromGoal({ goal: a.goal, steps: a.steps, qa: a.qa !== false, budget: a.budget }); },
+    },
+    {
       name: 'team_status',
       description: 'Progress of a team run: running, queued, blocked, done, needs_user, budget.',
       inputSchema: { type: 'object', required: ['run'], properties: { run: str('Run id from team_create') } },
