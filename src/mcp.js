@@ -920,7 +920,7 @@ function createMcp(store) {
         const tool = byName.get(params.name);
         if (!tool) return fail(id, -32602, `Unknown tool: ${params.name}`);
         const { model: saidModel, ...args } = params.arguments || {};
-        require('./perf-cache').throttledScan(store); // (one scan per 250 ms burst) pick up anything the dashboard, hooks or other agents wrote since the last tick
+        require('./perf-cache').throttledScan(store, Number(process.env.CORTEX_MCP_SCAN_THROTTLE_MS) || 0); // pick up anything the dashboard, hooks or other agents wrote since the last tick. Throttle is opt-in (default 0 = scan every call): a throttle let one agent miss another process's just-written item (test/features.js skills check).
         if (!session.id) session.id = 'mcp-' + crypto.randomBytes(6).toString('hex');
         // MCP has no field for the client's model, so agents say it (optional `model` on any tool); remembered per session.
         const m = require('./models').cleanModelName(saidModel);
