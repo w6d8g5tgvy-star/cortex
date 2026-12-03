@@ -299,3 +299,9 @@ function qaCheck(store, taskRec, { outcome = '', session = null } = {}) {
 }
 
 module.exports = { failures, engine, router, profiles, qaCheck, classify, modelFamily, TIERS };
+
+// 2.6.0: weakness detection + sandboxed experiments (src/intel/experiments.js). Recommends or rejects with numbers;
+// applying is still the user's explicit approval (engine.apply).
+engine.detect = (store, metrics) => require('./experiments').detect(store, metrics);
+engine.proposeFromWeaknesses = (store, weaknesses) => require('./experiments').proposeFromWeaknesses(store, weaknesses);
+engine.experiment = (store, id, opts) => require('./experiments').runExperiment(store, id, opts);

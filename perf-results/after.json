@@ -1,48 +1,48 @@
 {
- "when": "2026-12-03T20:33:57.034Z",
+ "when": "2026-12-03T20:39:33.425Z",
  "node": "v26.13.1",
  "platform": "win32",
  "dataset": {
   "notes": 2000,
   "tasks": 300,
   "projects": 5,
-  "seedMs": 11854
+  "seedMs": 12979
  },
  "results": [
   {
    "name": "store.load (cold, whole vault)",
    "iters": 1,
-   "p50_ms": 303.5,
-   "p95_ms": 303.5,
+   "p50_ms": 135.6,
+   "p95_ms": 135.6,
    "payload_bytes": 0,
    "approx_tokens": 0
   },
   {
    "name": "store.scan (nothing changed)",
    "iters": 30,
-   "p50_ms": 59.42,
-   "p95_ms": 69.57,
-   "max_ms": 77.35,
+   "p50_ms": 61.11,
+   "p95_ms": 74.75,
+   "max_ms": 77.36,
    "payload_bytes": 5,
    "approx_tokens": 1,
-   "cpu_ms": 1797
+   "cpu_ms": 1829
   },
   {
    "name": "store.list(note)",
    "iters": 30,
-   "p50_ms": 0.74,
-   "p95_ms": 1.14,
-   "max_ms": 1.44,
+   "p50_ms": 0.78,
+   "p95_ms": 1.16,
+   "max_ms": 1.93,
    "payload_bytes": 4,
    "approx_tokens": 1,
-   "cpu_ms": 47
+   "cpu_ms": 31
   },
   {
    "name": "store.list(task, open)",
    "iters": 30,
-   "p50_ms": 0.19,
-   "p95_ms": 0.56,
-   "max_ms": 0.64,
+   "p50_ms": 0.17,
+   "p95_ms": 0.36,
+   "max_ms": 0.55,
    "payload_bytes": 2,
    "approx_tokens": 1,
    "cpu_ms": 0
@@ -50,79 +50,79 @@
   {
    "name": "store.search (BM25, all kinds)",
    "iters": 30,
-   "p50_ms": 19.89,
-   "p95_ms": 27.45,
-   "max_ms": 232.6,
+   "p50_ms": 21.24,
+   "p95_ms": 28.27,
+   "max_ms": 233.22,
    "payload_bytes": 987,
    "approx_tokens": 247,
-   "cpu_ms": 1000
+   "cpu_ms": 969
   },
   {
    "name": "mcp cortex_start (project)",
    "iters": 30,
-   "p50_ms": 3.92,
-   "p95_ms": 5.95,
-   "max_ms": 69.25,
+   "p50_ms": 4.34,
+   "p95_ms": 7.12,
+   "max_ms": 69.21,
    "payload_bytes": 12333,
    "approx_tokens": 3083,
-   "cpu_ms": 187
+   "cpu_ms": 219
   },
   {
    "name": "mcp cortex_start (project+goal)",
    "iters": 30,
-   "p50_ms": 13.85,
-   "p95_ms": 72.49,
-   "max_ms": 76.2,
+   "p50_ms": 13.72,
+   "p95_ms": 65.96,
+   "max_ms": 70.87,
    "payload_bytes": 13066,
    "approx_tokens": 3267,
-   "cpu_ms": 563
+   "cpu_ms": 593
   },
   {
    "name": "mcp project_brief",
    "iters": 30,
-   "p50_ms": 4.75,
-   "p95_ms": 13.62,
-   "max_ms": 63.62,
+   "p50_ms": 5.22,
+   "p95_ms": 15.95,
+   "max_ms": 67.37,
    "payload_bytes": 8621,
    "approx_tokens": 2155,
-   "cpu_ms": 203
+   "cpu_ms": 219
   },
   {
    "name": "mcp memory_search",
    "iters": 30,
-   "p50_ms": 20.62,
-   "p95_ms": 74.87,
-   "max_ms": 75.41,
+   "p50_ms": 21.87,
+   "p95_ms": 81.75,
+   "max_ms": 88.38,
    "payload_bytes": 2756,
    "approx_tokens": 689,
-   "cpu_ms": 843
+   "cpu_ms": 938
   },
   {
    "name": "mcp task_list",
    "iters": 30,
-   "p50_ms": 0.43,
-   "p95_ms": 0.54,
-   "max_ms": 0.67,
-   "payload_bytes": 9425,
-   "approx_tokens": 2356,
-   "cpu_ms": 0
+   "p50_ms": 0.59,
+   "p95_ms": 4.66,
+   "max_ms": 61.67,
+   "payload_bytes": 8975,
+   "approx_tokens": 2244,
+   "cpu_ms": 140
   },
   {
    "name": "mcp tools/list",
    "iters": 30,
-   "p50_ms": 0.09,
-   "p95_ms": 0.26,
-   "max_ms": 0.52,
+   "p50_ms": 0.07,
+   "p95_ms": 0.15,
+   "max_ms": 0.38,
    "payload_bytes": 36601,
    "approx_tokens": 9150,
-   "cpu_ms": 16
+   "cpu_ms": 0
   },
   {
    "name": "http GET /api/state",
    "iters": 15,
-   "p50_ms": 41.05,
-   "p95_ms": 134.2,
-   "max_ms": 134.2,
+   "p50_ms": 42.91,
+   "p95_ms": 127.87,
+   "max_ms": 127.87,
    "payload_bytes": 1176722,
    "approx_tokens": 294181,
    "cpu_ms": 734
@@ -130,29 +130,29 @@
   {
    "name": "http GET /api/search",
    "iters": 15,
-   "p50_ms": 19.64,
-   "p95_ms": 22.95,
-   "max_ms": 22.95,
+   "p50_ms": 20.13,
+   "p95_ms": 28.26,
+   "max_ms": 28.26,
    "payload_bytes": 10244,
    "approx_tokens": 2561,
-   "cpu_ms": 376
+   "cpu_ms": 360
   },
   {
    "name": "http GET /api/graph",
    "iters": 15,
-   "p50_ms": 6.25,
-   "p95_ms": 21.47,
-   "max_ms": 21.47,
+   "p50_ms": 6.61,
+   "p95_ms": 24.2,
+   "max_ms": 24.2,
    "payload_bytes": 524327,
    "approx_tokens": 131082,
-   "cpu_ms": 77
+   "cpu_ms": 109
   },
   {
    "name": "http GET /api/activity",
    "iters": 15,
-   "p50_ms": 0.56,
-   "p95_ms": 0.79,
-   "max_ms": 0.79,
+   "p50_ms": 0.41,
+   "p95_ms": 0.63,
+   "max_ms": 0.63,
    "payload_bytes": 127,
    "approx_tokens": 32,
    "cpu_ms": 0
@@ -160,25 +160,25 @@
   {
    "name": "http GET /api/health",
    "iters": 15,
-   "p50_ms": 11.04,
-   "p95_ms": 13.08,
-   "max_ms": 13.08,
+   "p50_ms": 11.11,
+   "p95_ms": 12.27,
+   "max_ms": 12.27,
    "payload_bytes": 1843,
    "approx_tokens": 461,
-   "cpu_ms": 173
+   "cpu_ms": 172
   },
   {
    "name": "http GET /api/intel",
    "iters": 15,
-   "p50_ms": 2.33,
-   "p95_ms": 4.49,
-   "max_ms": 4.49,
+   "p50_ms": 2.34,
+   "p95_ms": 5.88,
+   "max_ms": 5.88,
    "payload_bytes": 206,
    "approx_tokens": 52,
-   "cpu_ms": 31
+   "cpu_ms": 63
   }
  ],
- "rss_mb": 201.64,
- "heap_used_mb": 28.77,
- "process_cpu_ms": 13562
+ "rss_mb": 260.13,
+ "heap_used_mb": 43.87,
+ "process_cpu_ms": 15781
 }
