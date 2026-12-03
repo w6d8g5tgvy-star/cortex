@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const jsonIn = (text) => { const m = String(text).match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null; };
 
 (async () => {
-  const workers = Number(process.argv[2] || 2); const sup = process.argv[3] || 'opus'; const wm = process.argv[4] || 'sonnet';
+  const workers = process.argv[2] === 'auto' ? 'auto' : Number(process.argv[2] || 2); const sup = process.argv[3] || 'opus'; const wm = process.argv[4] || 'sonnet';
   const label = process.argv[5] || `team-${sup}+${workers}x${wm}`;
   const dir = freshRepo(label); const t0 = Date.now();
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), `team-bench-vault-`)); const store = new Store(vault);
@@ -55,7 +55,7 @@ const jsonIn = (text) => { const m = String(text).match(/\{[\s\S]*\}/); return m
   const g = grade(dir);
   const retries = st.tasks.reduce((a, t) => a + Math.max(0, t.attempts.length - 1), 0);
   console.log(JSON.stringify(record({
-    arm: label, supervisor: sup, workerModel: wm, workers, dir, vault, wallMs: Date.now() - t0,
+    arm: label, supervisor: sup, workerModel: wm, workers, chosenWorkers: (st.budget || {}).workers, workersReason: st.workers_reason, dir, vault, wallMs: Date.now() - t0,
     score: `${g.passed}/${g.total}`, passed: g.passed, total: g.total, perTask: g.results,
     usage: { supervisor: sum([planRun, reviewRun]), workers: sum(workerRuns), total: sum([planRun, reviewRun, ...workerRuns]) },
     workerRuns: workerRuns.length, retries, blocked: st.tasks.filter((t) => t.status === 'blocked').length,
