@@ -1,0 +1,46 @@
+{
+  "note": "Frozen hand-labelled recall fixture for W2 (adaptive memory). Do not tune notes/queries to the ranker. age = days since last update. reads = simulated memory_get count (usage evidence).",
+  "notes": [
+    { "key": "deploy-old", "title": "Deploy process", "project": "shop", "age": 300, "body": "To deploy run the deploy.sh script on the staging server, then copy the build to production by hand." },
+    { "key": "deploy-new", "title": "Deploy process v2", "project": "shop", "age": 12, "reads": 3, "body": "We no longer use deploy.sh. Deploys now run through the CI pipeline: merge to main and the pipeline ships the build." },
+    { "key": "pay-decision", "title": "Payment provider decision", "project": "shop", "type": "decision", "pinned": true, "age": 60, "body": "We chose Stripe as the payment provider because of payouts, checkout and webhooks support." },
+    { "key": "pay-ideas", "title": "Payment provider ideas", "project": "shop", "type": "idea", "age": 200, "body": "Brainstorm of payment provider options: PayPal, Adyen, Stripe. Nothing decided, compare fees later." },
+    { "key": "refund", "title": "Refund flow", "project": "shop", "age": 40, "reads": 2, "body": "Refunds are issued from the Stripe dashboard within 14 days; partial refunds need manager approval." },
+    { "key": "refund-old", "title": "Refund flow notes", "project": "shop", "age": 400, "body": "Refunds used to be handled by email with the finance team; we never refund after 30 days." },
+    { "key": "db-backup", "title": "Database backup schedule", "project": "shop", "age": 90, "reads": 4, "body": "Postgres backups run nightly at 02:00 and are kept for 14 days in the backup bucket." },
+    { "key": "db-migrate", "title": "Database migration checklist", "project": "shop", "age": 30, "body": "Before a migration take a snapshot, run it on staging, then apply to production during low traffic." },
+    { "key": "css", "title": "Checkout page styling", "project": "shop", "age": 20, "body": "The checkout page uses a single column layout with express pay buttons at the top." },
+    { "key": "css-old", "title": "Checkout page layout", "project": "shop", "age": 350, "body": "Old checkout page layout: two columns with a sidebar summary. Replaced by the single column design." },
+    { "key": "support", "title": "Customer support macros", "project": "shop", "age": 70, "body": "Canned replies for shipping delays, refunds and password resets live in the helpdesk." },
+    { "key": "onboard", "title": "Developer onboarding", "project": "shop", "age": 150, "reads": 1, "body": "Install Node, clone the repository, copy the example env file and run the seed script." },
+    { "key": "farm", "title": "Pumpkin farm route", "project": "game", "age": 25, "reads": 2, "body": "The pumpkin farm route runs clockwise starting at the north gate, harvest every 40 minutes." },
+    { "key": "farm-old", "title": "Pumpkin farm route draft", "project": "game", "age": 280, "body": "Draft route for pumpkin farming: counter clockwise, do not harvest during night events." },
+    { "key": "grinder", "title": "Mob grinder layout", "project": "game", "age": 45, "body": "Spawner grinder layout with water flow and hoppers collecting drops into a chest." },
+    { "key": "macro-keys", "title": "Macro keybinds", "project": "game", "age": 80, "body": "F6 toggles the macro, F7 pauses it, F8 stops all running routines." },
+    { "key": "sys-style", "title": "Code style preferences", "age": 100, "pinned": true, "body": "Prefer small functions, two space indent, and plain Node without dependencies." },
+    { "key": "sys-commit", "title": "Commit message habits", "age": 50, "reads": 2, "body": "Write commit messages in the imperative mood and keep the first line under 70 characters." },
+    { "key": "sys-secrets", "title": "Secrets handling", "age": 120, "body": "Never store API keys or passwords in notes; use the environment file that is excluded from git." },
+    { "key": "shared-glossary", "title": "Shared glossary of terms", "project": "game", "shared": true, "age": 90, "body": "Glossary: CI means continuous integration, hopper means item collector, macro means recorded input sequence." },
+    { "key": "game-secret", "title": "Game server admin password hint", "project": "game", "age": 30, "body": "The admin console for the private game server is at port 9090 behind the vpn." }
+  ],
+  "queries": [
+    { "q": "how do we deploy to production", "project": "shop", "expect": ["deploy-new"] },
+    { "q": "which payment provider did we pick", "project": "shop", "expect": ["pay-decision"] },
+    { "q": "refund after a purchase", "project": "shop", "expect": ["refund"] },
+    { "q": "when do database backups run", "project": "shop", "expect": ["db-backup"] },
+    { "q": "database migration steps", "project": "shop", "expect": ["db-migrate"] },
+    { "q": "checkout page layout", "project": "shop", "expect": ["css"] },
+    { "q": "shipping delay canned replies", "project": "shop", "expect": ["support"] },
+    { "q": "set up a new developer machine", "project": "shop", "expect": ["onboard"] },
+    { "q": "pumpkin farm route direction", "project": "game", "expect": ["farm"] },
+    { "q": "spawner grinder water hoppers", "project": "game", "expect": ["grinder"] },
+    { "q": "macro keybinds pause", "project": "game", "expect": ["macro-keys"] },
+    { "q": "code style", "project": "shop", "expect": ["sys-style"] },
+    { "q": "how should commit messages look", "project": "game", "expect": ["sys-commit"] },
+    { "q": "what does hopper mean", "project": "shop", "expect": ["shared-glossary"] }
+  ],
+  "leakQueries": [
+    { "q": "game server admin console vpn", "project": "shop", "forbid": ["game-secret"] },
+    { "q": "pumpkin farm route", "project": "shop", "forbid": ["farm", "farm-old"] }
+  ]
+}

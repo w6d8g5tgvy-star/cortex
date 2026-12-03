@@ -161,6 +161,7 @@ function buildTools(store) {
       inputSchema: { type: 'object', required: ['id'], properties: { id: str('Task id or title') } },
       run: (a) => {
         const r = store.must(a.id);
+        try { require('./memrank').recordAccess(store.vault, r.id); } catch { /* optional */ }
         const out = { ...store.toJSON(r), backlinks: store.backlinks(r.id).map((b) => b.id) };
         if (r.kind === 'task') { try { const adv = require('./task-fetcher').advice(store, r); out.fetcher = { enabled: adv.enabled, recommend: adv.recommend, reasons: adv.reasons, pending_requests: adv.pending, how: 'See fetcher_advice / fetcher_request with task: "' + r.id + '"' }; } catch { /* optional */ } }
         return out;
@@ -289,7 +290,7 @@ function buildTools(store) {
       inputSchema: {
         type: 'object', required: ['query'],
         properties: {
-          query: str('Search words'), kind: str('Limit to one kind', { enum: ['note', 'task', 'project', 'mind'] }), type: str('Note type filter'),
+          query: str('Search words'), explain: { type: 'boolean', description: 'Include the ranking breakdown per hit' }, kind: str('Limit to one kind', { enum: ['note', 'task', 'project', 'mind'] }), type: str('Note type filter'),
           project: str('Project slug: searches that project\'s memories plus system memories'), scope: str('all = every project (default when no project is given)', { enum: ['project', 'all'] }), tag: str('Tag'), limit: { type: 'number', description: 'Max results (default 6)' },
         },
       },
@@ -301,10 +302,12 @@ function buildTools(store) {
         const opts = { kind: a.kind, type: a.type, tag: a.tag, limit: Math.max(want, 12), ...f }; // a wider pool, then title re-rank
         const st = settings.load(store.vault).search;
         const raw = st.semantic && fs.existsSync(require('path').join(store.vault, '.cortex', 'embeddings.json')) ? await require('./semantic').hybrid(store, a.query, opts, st.model) : store.search(a.query, opts);
-        const hits = require('./store').titleBoost(raw, a.query).slice(0, want);
+        let hits = require('./store').titleBoost(raw, a.query);
+        try { hits = require('./memrank').rerank(store, hits); } catch { /* optional: plain ranking */ }
+        hits = hits.slice(0, want);
         return hits
           // The top 3 note hits carry the passage that best answers the query, so the answer is usually readable right here.
-          .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(h.partial ? { match: 'partial (matches only some of your words)' } : {}), ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
+          .map((h, i) => { const p = i < 3 && h.rec.kind === 'note' ? store.passage(h.rec, a.query, 600) : ''; return { id: h.rec.id, ...(h.rec.kind !== 'note' ? { kind: h.rec.kind } : {}), title: h.rec.title, score: h.score, ...(h.partial ? { match: 'partial (matches only some of your words)' } : {}), ...(h.flags ? { flags: h.flags } : {}), ...(a.explain && h.why ? { why: h.why } : {}), ...(p ? { passage: p } : { snippet: h.snippet }), updated: String(h.rec.updated || '').slice(0, 10) }; });
       },
     },
     {
@@ -317,6 +320,19 @@ function buildTools(store) {
       run: (a) => {
         const project = a.project ? store.resolveProject(a.project) : undefined;
         return store.list('note', { type: a.type, project, scope: a.scope, tag: a.tag, limit: a.limit || 30 }).map((r) => noteView(store, r));
+      },
+    },
+    {
+      name: 'memory_review',
+      description: 'Memory health, advice only (nothing is deleted or edited): action "flags" lists stale, superseded or conflicting notes; "consolidate" lists duplicate groups; "apply" (with id) creates ONE new merged note citing its sources, originals stay, and returns an undo id; "related" (with id of a note) suggests unlinked related notes from the same scope.',
+      inputSchema: { type: 'object', required: ['action'], properties: { action: str('flags, consolidate, apply or related', { enum: ['flags', 'consolidate', 'apply', 'related'] }), id: str('Proposal id (apply) or note id/title (related)'), project: str('Project slug to limit flags to') } },
+      run: (a, ctx) => {
+        const mr = require('./memrank');
+        if (a.action === 'flags') { const project = a.project ? store.resolveProject(a.project) : undefined; return mr.flagsFor(store).filter((f) => { const r = store.get(f.id); return r && (!project || !r.meta.project || r.meta.project === project); }).map((f) => ({ ...f, title: (store.get(f.id) || {}).title })).slice(0, 50); }
+        if (a.action === 'consolidate') return mr.proposals(store).map(({ draft, ...p }) => p);
+        if (a.action === 'apply') return mr.applyProposal(store, a.id, { by: (ctx && ctx.agent) || 'agent' });
+        if (a.action === 'related') return mr.related(store, a.id);
+        throw new Error('Unknown action');
       },
     },
     {

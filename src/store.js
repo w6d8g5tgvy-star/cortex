@@ -459,7 +459,7 @@ class Store extends EventEmitter {
     if (f.open) arr = arr.filter((r) => r.meta.status !== 'done');
     if (f.type) { const t = asArray(f.type); arr = arr.filter((r) => t.includes(r.meta.type || 'note')); }
     if (f.scope === 'system') arr = arr.filter((r) => r.kind !== 'note' || !r.meta.project);
-    if (f.scope === 'project+system' && f.projectScope) arr = arr.filter((r) => r.kind !== 'note' || !r.meta.project || r.meta.project === f.projectScope);
+    if (f.scope === 'project+system' && f.projectScope) arr = arr.filter((r) => r.kind !== 'note' || !r.meta.project || r.meta.project === f.projectScope || r.meta.shared === true);
     if (f.section) { const t = asArray(f.section); arr = arr.filter((r) => t.includes(r.meta.section)); }
     if (f.tag) { const t = String(f.tag).replace(/^#/, '').toLowerCase(); arr = arr.filter((r) => r.allTags.some((x) => x.toLowerCase() === t)); }
     if (f.assignee) arr = arr.filter((r) => String(r.meta.assignee || '').toLowerCase() === String(f.assignee).toLowerCase());

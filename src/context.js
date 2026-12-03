@@ -48,6 +48,15 @@ function optimize(text, { budgetTokens = 6000 } = {}) {
   for (const s of [...secs].sort((a, b) => a.p - b.p || a.i - b.i)) {
     s.body = s.body.filter((l) => { const m = /^- /.test(l) && l.match(ID_RE); if (!m) return true; if (seen.has(m[0])) { stats.deduped++; return false; } seen.add(m[0]); return true; });
   }
+  // 2b) overlapping passages: a bullet whose text is nearly the same as one already kept (two notes saying the
+  //     same thing) is dropped from the less important section; the count is reported
+  const kept = [];
+  const wset = (l) => new Set(l.replace(/\((?:notes|tasks|projects|skills)\/[^)\s]+\)/g, ' ').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3));
+  const near = (A, B) => { let i = 0; for (const x of A) if (B.has(x)) i++; return i / (A.size + B.size - i || 1) >= 0.75; };
+  for (const s of [...secs].sort((a, b) => a.p - b.p || a.i - b.i)) {
+    if (s.p < 2) continue;
+    s.body = s.body.filter((l) => { if (!/^- /.test(l)) return true; const w = wset(l); if (w.size < 6) return true; if (kept.some((k) => near(k, w))) { stats.overlap = (stats.overlap || 0) + 1; return false; } kept.push(w); return true; });
+  }
   // 3) budget: trim the least important lists from the end, then drop whole low-priority sections
   const size = () => secs.reduce((n, s) => n + est([...s.head, ...s.body].join('\n')) + 1, 0);
   const omitted = new Map();
