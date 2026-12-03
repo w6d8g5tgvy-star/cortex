@@ -141,10 +141,12 @@ class Store extends EventEmitter {
       let st;
       try { st = fs.statSync(f); } catch { continue; }
       const cur = this.items.get(id);
-      if (cur && cur.mtime === st.mtimeMs) continue;
+      // mtime AND size: Windows file times are coarse, so a quick second write can keep the same mtime (an undone edit
+      // stayed stale in a test run); a size change still shows it.
+      if (cur && cur.mtime === st.mtimeMs && cur.size === st.size) continue;
       try {
         const { meta, body } = parse(fs.readFileSync(f, 'utf8'));
-        const rec = { id, kind: this.kindOf(id), slug: path.basename(id), meta, body, mtime: st.mtimeMs, ctime: st.birthtimeMs || st.mtimeMs };
+        const rec = { id, kind: this.kindOf(id), slug: path.basename(id), meta, body, mtime: st.mtimeMs, size: st.size, ctime: st.birthtimeMs || st.mtimeMs };
         if (rec.kind === 'note' && !meta.project) {
           const m = id.match(/^notes\/([^/]+)\/[^/]+$/);
           if (m && fs.existsSync(this.fileOf('projects/' + m[1]))) meta.project = m[1]; // a file dropped into a project folder belongs to it
@@ -261,7 +263,7 @@ class Store extends EventEmitter {
     require('./backup').snapshot(this.vault, rec.id, file); // keep the previous version
     writeFileAtomic(file, stringify(rec.meta, rec.body));
     const st = fs.statSync(file);
-    rec.mtime = st.mtimeMs;
+    rec.mtime = st.mtimeMs; rec.size = st.size;
     this.index(rec);
     this.items.set(rec.id, rec);
     this.relink();
@@ -351,7 +353,7 @@ class Store extends EventEmitter {
     fs.renameSync(this.fileOf(rec.id), this.fileOf(newId));
     this.items.delete(rec.id);
     const moved = { ...rec, id: newId, slug };
-    moved.mtime = fs.statSync(this.fileOf(newId)).mtimeMs;
+    { const ms = fs.statSync(this.fileOf(newId)); moved.mtime = ms.mtimeMs; moved.size = ms.size; }
     this.items.set(newId, moved);
     this.relink();
     this.emit('change', { type: 'move', id: newId, from: rec.id, kind: 'note' });
@@ -376,10 +378,10 @@ class Store extends EventEmitter {
     try { st = fs.statSync(this.fileOf(rec.id)); } catch { return rec; }
     // Under a write lock always re-read: Windows file times are coarse, so two writes in the same tick can share an
     // mtime and a stale copy would look current (the reliability stress test lost 1 line in 800 that way).
-    if (!force && st.mtimeMs === rec.mtime) return rec;
+    if (!force && st.mtimeMs === rec.mtime && st.size === rec.size) return rec;
     try {
       const { meta, body } = parse(fs.readFileSync(this.fileOf(rec.id), 'utf8'));
-      const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body, mtime: st.mtimeMs };
+      const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body, mtime: st.mtimeMs, size: st.size };
       this.index(next);
       this.items.set(rec.id, next);
       return next;

@@ -20,6 +20,21 @@ function startService({ vault, store, conf, log = () => {}, onChange = () => {} 
   const markDirty = (slug) => { const now = Date.now(); if (!ss.dirtyAt[slug]) ss.dirtyAt[slug] = now; lastEvent[slug] = now; };
   const relevant = (rel) => { if (!rel) return true; const parts = String(rel).split(/[\\/]/); return !parts.some((p) => SKIP_DIRS.has(p)); };
 
+  /** One non-recursive watcher per folder (skipping dependency/VCS folders), capped so huge trees can't exhaust handles. */
+  function folderWatcher(root, onEvent, max = 2000) {
+    const ws = new Map();
+    const add = (dir) => {
+      if (ws.size >= max || ws.has(dir)) return;
+      let w; try { w = fs.watch(dir, () => { onEvent(); scan(dir); }); } catch { return; }
+      w.on('error', () => { try { w.close(); } catch { /* closed */ } ws.delete(dir); });
+      ws.set(dir, w);
+      scan(dir);
+    };
+    const scan = (dir) => { let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; } for (const e of ents) if (e.isDirectory() && !e.isSymbolicLink() && relevant(e.name)) add(path.join(dir, e.name)); };
+    add(root);
+    return { close() { for (const w of ws.values()) { try { w.close(); } catch { /* closed */ } } ws.clear(); } };
+  }
+
   function syncWatchers() {
     const want = new Map(ss.enabledProjects().map((s) => [s, path.resolve(ss.projectRoot(s))]));
     for (const [slug, w] of watchers) if (want.get(slug) !== w.root) { try { w.w.close(); } catch { /* closed */ } watchers.delete(slug); }
@@ -29,7 +44,11 @@ function startService({ vault, store, conf, log = () => {}, onChange = () => {} 
         const w = fs.watch(root, { recursive: true }, (_e, f) => { if (relevant(f)) markDirty(slug); });
         w.on('error', () => { try { w.close(); } catch { /* closed */ } watchers.delete(slug); });
         watchers.set(slug, { root, w });
-      } catch { watchers.set(slug, { root, w: { close() {} } }); } // no watcher support: the interval check still saves
+      } catch {
+        // Linux before Node 20 has no recursive watch (ERR_FEATURE_UNAVAILABLE_ON_PLATFORM): edits then waited for the
+        // slow interval check (seen in Linux CI on Node 18). Watch each folder instead; new folders join on the next event.
+        try { watchers.set(slug, { root, w: folderWatcher(root, () => markDirty(slug)) }); } catch { watchers.set(slug, { root, w: { close() {} } }); } // the interval check still saves
+      }
     }
   }
 

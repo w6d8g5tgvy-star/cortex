@@ -128,6 +128,18 @@ const run = (vault, mode, arg, tag, n) => new Promise((res) => { let o = ''; con
     ok('encrypted off-PC vault copy: no secrets, verified, restores byte-for-byte; wrong key or damaged file is refused');
   }
 
+  {
+    // another process rewrites a note within the same file-time tick: same mtime, different size -> must be noticed
+    const v2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-rel-tick-')); const s2 = new Store(v2);
+    const t = s2.create('task', { title: 'Tick', body: 'short' }); const f = s2.fileOf(t.id);
+    const T = new Date(Math.floor(Date.now() / 1000) * 1000); fs.utimesSync(f, T, T); s2.scan(false); // cache holds time T
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('short', 'a much longer body written by another process'));
+    fs.utimesSync(f, T, T); // same timestamp, as happens on Windows within one tick
+    s2.scan(false);
+    assert.ok(s2.get(t.id).body.includes('much longer'), 'same-mtime rewrite is picked up by scan');
+    ok('a rewrite with the same file time (coarse Windows clock) is still noticed');
+    fs.rmSync(v2, { recursive: true, force: true });
+  }
   fs.rmSync(v, { recursive: true, force: true });
   console.log(`All ${passed} reliability checks passed.`);
   process.exit(0);
