@@ -389,7 +389,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     if (!cwd || !agents.folderAllowed(cwd, s.folders)) return jobsMod.patch(vault, j.id, { status: 'error', step: 'Add an allowed folder first (Settings → Agent control).' });
     try {
       const pick = agents.pickAgent(proj && proj.meta, j.tool, j.model);
-      const r = runner.launch({ ...pick, prompt: j.prompt, cwd, permission: s.permission, maxMinutes: s.maxMinutes, project: j.project, task: j.task, from: j.from });
+      const r = runner.launch({ ...pick, prompt: j.prompt, cwd, permission: s.permission, maxMinutes: j.maxMinutes ? Math.min(j.maxMinutes, s.maxMinutes || j.maxMinutes) : s.maxMinutes, project: j.project, task: j.task, from: j.from });
       store.log({ agent: j.from, action: 'agent.start', summary: `Started ${pick.tool === 'codex' ? 'Codex' : 'Claude Code'} on this computer: ${String(j.prompt || j.task || '').slice(0, 120)}`, project: j.project, ref: j.id, device: 'This computer' });
       broadcast({ type: 'live' });
       return jobsMod.patch(vault, j.id, { status: 'running', runId: r.id, step: 'Running on this computer', startedAt: new Date().toISOString() });
@@ -493,6 +493,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
         else if (j.device === 'local' && j.status === 'running' && j.runId) {
           if (j.stopRequested && runner.running().includes(j.runId)) runner.stop(j.runId);
           const sx = sessions.get(vault, j.runId);
+          if (sx && sx.status === 'working' && sx.updated && sx.updated !== j.startedAt) jobsMod.heartbeat(vault, j.id, sx.updated);
           if (sx && sx.status !== 'working') { const fin = jobsMod.patch(vault, j.id, { status: j.stopRequested ? 'stopped' : sx.status === 'error' ? 'error' : 'done', step: sx.step, result: sx.result, cost_usd: sx.cost_usd, finishedAt: new Date().toISOString() }); notifyJob(fin); }
         } else if (j.device !== 'local' && j.status === 'running' && Date.now() - Date.parse(j.updated || j.startedAt) > 15 * 60000) {
           jobsMod.patch(vault, j.id, { status: 'error', step: `Lost contact with ${j.deviceName} (no update for 15 minutes)` });

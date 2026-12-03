@@ -545,12 +545,13 @@ function buildTools(store) {
     },
     {
       name: 'agent_launch',
-      description: 'Ask to start Claude Code or Codex on one of the user\'s computers (this computer, or a paired one by name) to do a piece of work. The request waits for the user\'s approval in Cortex (Agents page or phone) unless they turned on auto-approve. Use it to hand off work that needs a real coding agent in a project folder. Check progress with agent_jobs.',
-      inputSchema: { type: 'object', required: ['prompt'], properties: { prompt: str('What the agent should do, in plain words'), project: str('Project slug or title (its folder is used on that computer)'), task: str('Task id or title it is for (optional)'), computer: str('Which computer: "this computer" (default) or a paired computer\'s name'), tool: str('claude (default) or codex', { enum: ['claude', 'codex'] }), model: str('Model (optional), e.g. claude-sonnet-5-5') } },
+      description: 'Ask to start Claude Code or Codex on one of the user\'s computers (this computer, or a paired one by name) to do a piece of work. The request waits for the user\'s approval in Cortex (Agents page or phone) unless they turned on auto-approve. Use it to hand off work that needs a real coding agent in a project folder. Pass idempotency_key so a repeated call (for example after a timeout) returns the same job instead of starting another. Check progress with agent_jobs; stop with agent_job_cancel.',
+      inputSchema: { type: 'object', required: ['prompt'], properties: { prompt: str('What the agent should do, in plain words'), project: str('Project slug or title (its folder is used on that computer)'), task: str('Task id or title it is for (optional)'), computer: str('Which computer: "this computer" (default) or a paired computer\'s name'), tool: str('claude (default) or codex', { enum: ['claude', 'codex'] }), model: str('Model (optional), e.g. claude-sonnet-5-5'), idempotency_key: str('Optional: your own id for this request (1-80 letters, digits, . : _ -). The same key from you within 24 hours returns the existing job.'), max_minutes: { type: 'number', description: 'Optional time limit for this job in minutes (1-600; never more than the computer\'s own limit)' } } },
       run: (a, ctx) => {
         const jobs = require('./jobs');
         const conf = settings.load(store.vault).agents;
         if (!conf.enabled) throw new Error('Starting agents is turned off on the main computer (Settings → Agent control).');
+        if (require('./pause').get(store.vault)) throw new Error('Cortex work is paused by the user. No agents can be started until they resume it.');
         let device = 'local'; let deviceName = 'This computer';
         const want = String(a.computer || '').trim().toLowerCase();
         if (want && !['this computer', 'local', 'this', 'here'].includes(want)) {
@@ -560,20 +561,48 @@ function buildTools(store) {
           device = d.id; deviceName = d.name;
         }
         const task = a.task ? store.must(a.task).id : undefined;
-        const j = jobs.create(store.vault, { device, deviceName, tool: a.tool || 'claude', model: a.model, prompt: a.prompt, project: a.project ? store.resolveProject(a.project) : undefined, task, from: ctx.agent, needsApproval: conf.autoApproveAgentLaunch !== true });
+        const j = jobs.create(store.vault, { device, deviceName, tool: a.tool || 'claude', model: a.model, prompt: a.prompt, project: a.project ? store.resolveProject(a.project) : undefined, task, from: ctx.agent, needsApproval: conf.autoApproveAgentLaunch !== true, idempotencyKey: a.idempotency_key, maxMinutes: a.max_minutes });
+        if (j.reused) return { ...jobs.view(j), reused: true, message: 'A job with this idempotency_key already exists; nothing new was started.' };
         store.log({ agent: ctx.agent, action: 'agent.launch.request', summary: `Asked to run ${j.tool === 'codex' ? 'Codex' : 'Claude Code'} on ${deviceName}: ${String(j.prompt).slice(0, 120)}`, project: j.project, ref: j.id });
-        return { id: j.id, status: j.status, computer: deviceName, message: j.status === 'needs-approval' ? 'Sent to the user for approval (Cortex → Agents, or their phone). Check with agent_jobs.' : 'Queued.' };
+        return { ...jobs.view(j), message: j.status === 'needs-approval' ? 'Sent to the user for approval (Cortex → Agents, or their phone). Check with agent_jobs.' : 'Queued.' };
       },
     },
     {
       name: 'agent_jobs',
-      description: 'Status of agent jobs started through Cortex (on this or paired computers): waiting for approval, queued, running, done, failed; with the latest step and result.',
-      inputSchema: { type: 'object', properties: { id: str('Job id (optional)') } },
+      description: 'Status of agent jobs started through Cortex (on this or paired computers). Each job has a state: awaiting_approval, queued, acknowledged (started, no progress yet), running, succeeded, failed, cancelled or rejected; plus heartbeat, stale (no progress for 10 minutes), attempt/retries_left, time limit, latest step and result.',
+      inputSchema: { type: 'object', properties: { id: str('Job id (optional)'), active: { type: 'boolean', description: 'Only jobs that have not finished' } } },
       run: (a) => {
         const jobs = require('./jobs');
-        const view = ({ key, ...j }) => ({ id: j.id, status: j.status, computer: j.deviceName, tool: j.tool, prompt: String(j.prompt || '').slice(0, 200), step: j.step, result: j.result ? String(j.result).slice(0, 1500) : undefined, created: j.created });
-        if (a.id) { const j = jobs.get(store.vault, a.id); if (!j) throw new Error('Unknown job id'); return view(j); }
-        return jobs.list(store.vault, { limit: 10 }).map(view);
+        if (a.id) { const j = jobs.get(store.vault, a.id); if (!j) throw new Error('Unknown job id'); return jobs.view(j); }
+        const all = jobs.list(store.vault, { limit: a.active ? 100 : 10 }).map((j) => jobs.view(j));
+        return a.active ? all.filter((v) => !v.terminal) : all;
+      },
+    },
+    {
+      name: 'agent_job_cancel',
+      description: 'Stop an agent job: a job waiting for approval or queued is cancelled at once; a running one is stopped within seconds. Safe to call twice. Recorded in the activity log.',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Job id'), reason: str('Why (optional, shown to the user)') } },
+      run: (a, ctx) => {
+        const jobs = require('./jobs');
+        const before = jobs.get(store.vault, a.id); if (!before) throw new Error('Unknown job id');
+        const j = jobs.requestStop(store.vault, a.id);
+        if (j.updated !== before.updated) store.log({ agent: ctx.agent, action: 'agent.job.cancel', summary: `Asked to stop job ${j.id}${a.reason ? ': ' + String(a.reason).slice(0, 160) : ''}`, project: j.project, ref: j.id });
+        const v = jobs.view(j);
+        return { ...v, message: v.terminal ? `The job is ${v.state}.` : 'Stop requested; the computer running it stops it within seconds. Check with agent_jobs.' };
+      },
+    },
+    {
+      name: 'agent_job_retry',
+      description: 'Retry a failed or cancelled agent job as a new job, at most 2 retries per job. The retry needs the user\'s approval like any launch. Say what to do differently in reason.',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Id of the failed or cancelled job'), reason: str('What went wrong and what the retry should do differently') } },
+      run: (a, ctx) => {
+        const jobs = require('./jobs');
+        if (require('./pause').get(store.vault)) throw new Error('Cortex work is paused by the user. No agents can be started until they resume it.');
+        const conf = settings.load(store.vault).agents;
+        if (!conf.enabled) throw new Error('Starting agents is turned off on the main computer (Settings → Agent control).');
+        const j = jobs.retry(store.vault, a.id, { from: ctx.agent, needsApproval: conf.autoApproveAgentLaunch !== true, reason: a.reason });
+        store.log({ agent: ctx.agent, action: 'agent.job.retry', summary: `Asked to retry job ${a.id} as ${j.id} (attempt ${j.attempt})`, project: j.project, ref: j.id });
+        return { ...jobs.view(j), message: j.status === 'needs-approval' ? 'Retry sent to the user for approval.' : 'Retry queued.' };
       },
     },
     {
