@@ -481,15 +481,13 @@ class Store extends EventEmitter {
     const pf = { ...f, limit: undefined };
     const pool = f.kind ? this.list(f.kind, pf) : [...this.list('note', pf), ...this.list('mind', pf), ...this.list('task', pf), ...this.list('project', pf)];
     const docs = pool.map((r) => {
-      const title = tokenize(r.title); const tags = tokenize(r.allTags.join(' ')); const body = tokenize(r.body);
-      const tf = new Map();
-      const add = (arr, w) => { for (const t of arr) tf.set(t, (tf.get(t) || 0) + w); };
-      add(title, 3); add(tags, 2); add(body, 1);
-      return { r, tf, len: title.length * 3 + tags.length * 2 + body.length };
+      const c = require('./perf-cache').tokenized(r, tokenize); // cached per record, validated against its text
+      return { r, tf: c.tf, len: c.len, hits: new Map() };
     });
     const N = docs.length || 1;
     const avg = docs.reduce((a, d) => a + d.len, 0) / N || 1;
-    const termHits = (d, t) => { let v = d.tf.get(t) || 0; if (!v && t.length >= 4) for (const [k, c] of d.tf) if ((k.length > t.length && k.startsWith(t)) || (k.length >= 5 && t.length > k.length && t.startsWith(k))) v += c * 0.6; return v; };
+    const termHits = (d, t) => { const m = d.hits.get(t); if (m !== undefined) return m; const v = termHits0(d, t); d.hits.set(t, v); return v; };
+    const termHits0 = (d, t) => { let v = d.tf.get(t) || 0; if (!v && t.length >= 4) for (const [k, c] of d.tf) if ((k.length > t.length && k.startsWith(t)) || (k.length >= 5 && t.length > k.length && t.startsWith(k))) v += c * 0.6; return v; };
     const df = new Map(qt.map((t) => [t, docs.filter((d) => termHits(d, t) > 0).length]));
     const phrase = String(q).toLowerCase().trim();
     const hits = [];

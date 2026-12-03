@@ -898,7 +898,7 @@ function createMcp(store) {
         const tool = byName.get(params.name);
         if (!tool) return fail(id, -32602, `Unknown tool: ${params.name}`);
         const { model: saidModel, ...args } = params.arguments || {};
-        store.scan(false); // pick up anything the dashboard, hooks or other agents wrote since the last tick
+        require('./perf-cache').throttledScan(store); // (one scan per 250 ms burst) pick up anything the dashboard, hooks or other agents wrote since the last tick
         if (!session.id) session.id = 'mcp-' + crypto.randomBytes(6).toString('hex');
         // MCP has no field for the client's model, so agents say it (optional `model` on any tool); remembered per session.
         const m = require('./models').cleanModelName(saidModel);
@@ -907,7 +907,7 @@ function createMcp(store) {
         try {
           const out = await tool.run(args, ctx);
           // Compact JSON: indentation is pure token cost for the model reading it.
-          const text = typeof out === 'string' ? out : JSON.stringify(out, (k, v) => (v === undefined ? undefined : v));
+          const text = typeof out === 'string' ? out : JSON.stringify(require('./perf-cache').squeezeRows(out), (k, v) => (v === undefined ? undefined : v));
           return ok(id, { content: [{ type: 'text', text }], isError: false });
         } catch (e) {
           return ok(id, { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
