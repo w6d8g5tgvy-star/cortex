@@ -29,7 +29,7 @@ const known = strict ? {} : (KNOWN[process.platform] || {});
 const env = Object.assign({}, process.env);
 for (const k of Object.keys(env)) if (/^CORTEX_/i.test(k)) delete env[k];
 if (process.platform === 'win32') {
-  const sys32 = path.join(process.env.SystemRoot || 'C:\Windows', 'System32');
+  const sys32 = path.join(process.env.SystemRoot || 'C:/Windows', 'System32');
   const pk = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'Path';
   env[pk] = sys32 + path.delimiter + (env[pk] || '');
 }
