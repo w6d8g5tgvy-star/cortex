@@ -126,12 +126,13 @@ function parseRelated(html) {
 }
 
 const run = (bin, args, timeout) => new Promise((resolve, reject) => execFile(bin, args, { timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: media.toolEnv() }, (e, out, err) => (e ? reject(new Error(String(err || e.message).trim().split('\n').pop())) : resolve(out))));
+const retry = require('./source-retry');
 const YT_HEADERS = { Cookie: 'CONSENT=YES+1; SOCS=CAI' };
 
 // The public results page is fast (<1 s) and needs no key; yt-dlp search (~30 s) is the fallback.
 async function searchYouTube(query, n = 10, filters = {}) {
   try {
-    const page = await media.safeFetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&sp=${encodeURIComponent(encodeSp(filters))}`, { headers: YT_HEADERS });
+    const page = await retry.withRetry(() => media.safeFetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&sp=${encodeURIComponent(encodeSp(filters))}`, { headers: YT_HEADERS }), { retries: 2, base: 400 });
     const list = parseSearchPage(page.text).slice(0, n);
     if (list.length) return list;
   } catch { /* try yt-dlp */ }
@@ -142,7 +143,7 @@ async function searchYouTube(query, n = 10, filters = {}) {
 }
 
 async function relatedVideos(id) {
-  const page = await media.safeFetch(`https://www.youtube.com/watch?v=${id}&hl=en`, { headers: YT_HEADERS });
+  const page = await retry.withRetry(() => media.safeFetch(`https://www.youtube.com/watch?v=${id}&hl=en`, { headers: YT_HEADERS }), { retries: 2, base: 400 });
   return parseRelated(page.text);
 }
 
@@ -687,15 +688,19 @@ function teach(store, job) {
       if (heir && !heir[1].feedback) heir[1].feedback = t.feedback;
     }
   }
-  const safe = require('./lesson-guard').guard([...byName.values()]); // provenance + injection/danger scan; quarantined ones never reach agents
+  // A reviewer sometimes omits the trigger: derive a generic one from the lesson topic (flagged) rather than lose a sourced technique.
+  const topicFor = existing ? existing.title.replace(/^Lesson:s*/, '') : lessonTopic(job);
+  for (const t of byName.values()) if (!String(t.when || '').trim() && String(t.do || '').trim()) { t.when = `working on: ${topicFor}`; t.trigger_inferred = true; }
+  const checked = require('./lesson-schema').partition([...byName.values()]); // comprehension check: trigger + action + source, or it is rejected
+  const safe = require('./lesson-guard').guard(checked.valid); // provenance + injection/danger scan; quarantined ones never reach agents
   const all = safe.active.sort((a, b) => techScore(b) - techScore(a));
   techs = all.slice(0, MAX_TECHNIQUES);
   const videos = new Set(techs.flatMap((t) => t.sources.map((s) => s.url))).size;
   const lessonName = existing ? existing.title.replace(/^Lesson:\s*/, '') : lessonTopic(job);
   const body = lessonBody(lessonName, techs, { videos, date: today, threshold: job.threshold }, safe.quarantined);
-  const meta = { type: 'reference', tags: ['lesson', 'fetcher'], fetcher_lesson: JSON.stringify(techs), fetcher_quarantine: JSON.stringify(safe.quarantined), agent: 'fetcher', ...(job.models && job.models.reviewer ? { model: job.models.reviewer } : {}) };
+  const meta = { type: 'reference', tags: ['lesson', 'fetcher'], fetcher_lesson: JSON.stringify(techs), fetcher_quarantine: JSON.stringify(safe.quarantined), fetcher_rejected: JSON.stringify(checked.rejected), agent: 'fetcher', ...(job.models && job.models.reviewer ? { model: job.models.reviewer } : {}) };
   const rec = existing ? store.update(existing.id, { body, ...meta }) : store.create('note', { title, body, ...meta, ...(job.project ? { project: job.project } : {}) });
-  return { id: rec.id, title: rec.title, techniques: techs.length, merged: !!existing, quarantined: safe.quarantined.length, dropped: all.length - techs.length };
+  return { id: rec.id, title: rec.title, techniques: techs.length, merged: !!existing, quarantined: safe.quarantined.length, rejected: checked.rejected.length, dropped: all.length - techs.length };
 }
 
 /** Does an agent asking about the topic actually get the lesson? (Same search Cortex's recall uses.) */

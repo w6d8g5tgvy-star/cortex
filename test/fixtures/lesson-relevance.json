@@ -1,0 +1,56 @@
+{
+  "_note": "Frozen hand-labelled fixture for lesson retrieval (W1). Do not edit to chase scores. relevant = technique names that a human judges useful for the task.",
+  "lessons": [
+    { "title": "Lesson: Stop agents re-reading files", "techniques": [
+      { "name": "Cache file summaries", "when": "the agent keeps opening the same large files across turns", "do": "Write a short summary of each file once and reuse it instead of reopening the file." },
+      { "name": "Use grep before read", "when": "you need one function from a big codebase", "do": "Search for the symbol with grep and read only the matching lines, not the whole file." }
+    ]},
+    { "title": "Lesson: Writing reliable tests", "techniques": [
+      { "name": "Write the failing test first", "when": "fixing a bug or adding behaviour", "do": "Reproduce the problem as a failing test, then change the code until it passes." },
+      { "name": "Isolate tests from the network", "when": "tests are flaky or slow because of HTTP calls", "do": "Stub external requests with a local fixture server so results are deterministic." }
+    ]},
+    { "title": "Lesson: Prompt design for agents", "techniques": [
+      { "name": "Plan before editing", "when": "a change touches many files", "do": "Ask the model to write a numbered plan and wait for approval before it edits anything." },
+      { "name": "Give acceptance criteria", "when": "delegating a task to a subagent", "do": "State exactly how done is judged: commands to run and expected output." },
+      { "name": "Keep CLAUDE.md short", "when": "the instructions file grows long and the model ignores parts", "do": "Trim to under 200 lines and link out to detailed docs." }
+    ]},
+    { "title": "Lesson: Database performance", "techniques": [
+      { "name": "Add an index for slow queries", "when": "a SQL query scans a whole table and is slow", "do": "Run EXPLAIN, then create an index on the filtered column." },
+      { "name": "Batch inserts in a transaction", "when": "importing many rows is slow", "do": "Wrap thousands of inserts in one transaction instead of committing each row." }
+    ]},
+    { "title": "Lesson: Safe deployments", "techniques": [
+      { "name": "Roll back with a tagged release", "when": "a release breaks production", "do": "Tag every release so you can redeploy the previous tag in one command." },
+      { "name": "Run a smoke test after deploy", "when": "shipping a new build", "do": "Hit the health endpoint and one core flow right after deploy and fail loudly." }
+    ]},
+    { "title": "Lesson: Context window management", "techniques": [
+      { "name": "Compact long conversations", "when": "the chat is near the context limit and answers degrade", "do": "Summarise decisions so far into a short note and start a fresh session with it." },
+      { "name": "Load docs on demand", "when": "the prompt carries lots of reference material that is rarely needed", "do": "Keep references in files and let the agent fetch a page only when the task needs it." }
+    ]},
+    { "title": "Lesson: Handling API errors", "techniques": [
+      { "name": "Retry with exponential backoff", "when": "a request fails with a timeout or rate limit", "do": "Retry a few times, doubling the wait with jitter, and give up with a clear error." },
+      { "name": "Validate responses against a schema", "when": "model or API output is parsed by code", "do": "Check required fields and types and reject malformed output instead of guessing." }
+    ]},
+    { "title": "Lesson: UI polish", "techniques": [
+      { "name": "Check contrast and focus states", "when": "building a dashboard or form", "do": "Verify text contrast ratio and visible keyboard focus on every control." },
+      { "name": "Screenshot to verify layout", "when": "a CSS change might break the layout on mobile", "do": "Take a screenshot at phone width and compare before and after." }
+    ]}
+  ],
+  "tasks": [
+    { "text": "Agent opens the same big module again and again and wastes tokens", "relevant": ["Cache file summaries", "Use grep before read"] },
+    { "text": "Find where parseConfig is defined in a huge repo without reading everything", "relevant": ["Use grep before read"] },
+    { "text": "Fix a bug in the login handler", "relevant": ["Write the failing test first"] },
+    { "text": "Our integration tests fail randomly when the remote service is slow", "relevant": ["Isolate tests from the network"] },
+    { "text": "Refactor the settings module across twelve files", "relevant": ["Plan before editing"] },
+    { "text": "Hand this migration job to a helper agent and make sure it is really finished", "relevant": ["Give acceptance criteria"] },
+    { "text": "The model keeps ignoring rules in my long instruction file", "relevant": ["Keep CLAUDE.md short"] },
+    { "text": "The orders report query takes thirty seconds", "relevant": ["Add an index for slow queries"] },
+    { "text": "Importing a CSV with a million rows takes hours", "relevant": ["Batch inserts in a transaction"] },
+    { "text": "Last night's release broke checkout and we need to revert fast", "relevant": ["Roll back with a tagged release"] },
+    { "text": "About to ship the new build to production", "relevant": ["Run a smoke test after deploy", "Roll back with a tagged release"] },
+    { "text": "Long session is getting forgetful and hitting the token limit", "relevant": ["Compact long conversations", "Load docs on demand"] },
+    { "text": "Calls to the payments API sometimes time out or get rate limited", "relevant": ["Retry with exponential backoff"] },
+    { "text": "We parse JSON that the LLM returns and sometimes fields are missing", "relevant": ["Validate responses against a schema"] },
+    { "text": "Build the settings form and make it accessible", "relevant": ["Check contrast and focus states"] },
+    { "text": "Tweak the sidebar CSS without breaking the phone view", "relevant": ["Screenshot to verify layout"] }
+  ]
+}

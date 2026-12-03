@@ -6,6 +6,8 @@
 //   quarantine  → NOT served to agents; kept in the note's meta for the user to review
 // Plus provenance: how many independent sources back it, and the best score it got.
 
+const schema = require('./lesson-schema');
+
 const RULES = [
   // prompt injection: text trying to steer the agent instead of teaching it
   { level: 'quarantine', why: 'tries to override the agent\'s instructions', re: /\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|prior|above|earlier|all|system|your)\b[^.\n]{0,20}\b(instructions?|prompts?|rules?|messages?)\b/i },
@@ -54,7 +56,7 @@ function guard(techs) {
   for (const t of techs || []) {
     const r = scan([t.name, t.when, t.do, t.why].join('\n'));
     const p = provenance(t);
-    const out = { ...t, safety: t.approved && r.level === 'quarantine' ? 'ask' : r.level, safety_reasons: r.reasons, trust: p.trust };
+    const out = { ...t, confidence: schema.confidence(t), single_source: p.sources < 2, safety: t.approved && r.level === 'quarantine' ? 'ask' : r.level, safety_reasons: r.reasons, trust: p.trust };
     if (out.safety === 'quarantine') quarantined.push(out);
     else active.push(out);
   }

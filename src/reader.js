@@ -284,7 +284,7 @@ async function readVideo(id, opts = {}) {
 
   dossier.comments = topComments(info.comments);
   for (const l of pickLinks(description, vocab)) {
-    try { const a = await media.fetchArticle(l.url); dossier.links.push({ url: l.url, title: clip(a.title, 120), excerpt: clip(a.text, 1500) }); } catch (e) { notes.push(`link ${l.url}: ${e.message}`); }
+    try { const a = await require('./source-retry').withRetry(() => media.fetchArticle(l.url), { retries: 1, base: 400 }); dossier.links.push({ url: l.url, title: clip(a.title, 120), excerpt: clip(a.text, 1500) }); } catch (e) { notes.push(`link ${l.url}: ${e.message}`); }
   }
   if (opts.frames !== false && opts.framesDir) {
     const ffmpeg = opts.ffmpeg !== undefined ? opts.ffmpeg : await media.which('ffmpeg');
