@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { writeFileAtomic } = require('./store');
 const orchestra = require('./orchestra');
 const pause = require('./pause');
+const planner = require('./planner');
 
 const MAX_WORKERS = 5;
 const MAX_RETRIES = 2;              // a failed task is retried twice (3 attempts), then blocked and escalated
@@ -44,27 +45,9 @@ function load(vault, id) {
 }
 const save = (vault, run) => { fs.mkdirSync(dir(vault), { recursive: true }); writeFileAtomic(fileOf(vault, run.id), JSON.stringify(run, null, 1)); };
 
-/** Resolve each task's depends_on (indexes or titles) to indexes; reject unknown refs and cycles. */
-function resolveDeps(tasks) {
-  const titles = new Map();
-  tasks.forEach((t, i) => { const k = String(t.title || '').trim(); if (!k) throw new Error(`Task #${i} has no title`); titles.set(k, titles.has(k) ? -1 : i); });
-  const deps = tasks.map((t, i) => [].concat(t.depends_on === undefined ? [] : t.depends_on).map((d) => {
-    const k = String(d).trim();
-    const j = titles.has(k) ? titles.get(k) : (/^\d+$/.test(k) ? Number(k) : undefined);
-    if (j === -1) throw new Error(`Task "${tasks[i].title}" depends on "${d}", which matches more than one task title; use an index`);
-    if (j === undefined || j < 0 || j >= tasks.length) throw new Error(`Task "${tasks[i].title}" depends on unknown task "${d}"`);
-    if (j === i) throw new Error(`Dependency cycle: "${tasks[i].title}" depends on itself`);
-    return j;
-  }));
-  const state = tasks.map(() => 0); const stack = [];
-  const visit = (i) => {
-    if (state[i] === 2) return;
-    if (state[i] === 1) throw new Error(`Dependency cycle: ${stack.slice(stack.indexOf(i)).concat(i).map((k) => `"${tasks[k].title}"`).join(' -> ')}`);
-    state[i] = 1; stack.push(i); deps[i].forEach(visit); stack.pop(); state[i] = 2;
-  };
-  tasks.forEach((_, i) => visit(i));
-  return deps;
-}
+/** Resolve each task's depends_on (indexes or titles) to indexes; reject unknown refs and cycles (see planner). */
+const resolveDeps = (tasks) => planner.validateGraph(tasks);
+const resolveRef = (plan, r) => { const k = String(r).trim(); const j = plan.findIndex((t) => String(t.title).trim() === k); const n = j >= 0 ? j : Number(k); if (!Number.isInteger(n) || n < 0 || n >= plan.length) throw new Error(`review_of "${r}" is not a task in this plan`); return n; };
 
 /** Create the plan's tasks in the vault and the persisted run. A worker session (team-...) cannot create runs. */
 function createRun(store, spec = {}) {
@@ -72,9 +55,11 @@ function createRun(store, spec = {}) {
   if (!spec.project) throw new Error('project is required');
   const plan = Array.isArray(spec.tasks) ? spec.tasks : [];
   if (!plan.length) throw new Error('A team run needs an explicit plan: at least one task');
-  const workers = spec.workers === undefined ? 1 : Number(spec.workers);
+  const deps = resolveDeps(plan); // cycles/unknown refs fail first, with a clear error, before anything is created
+  const reviewIdx = plan.map((t) => (t.review_of === undefined ? undefined : resolveRef(plan, t.review_of)));
+  const auto = spec.workers === 'auto' ? planner.suggestWorkers(plan, { budget: spec.budget || {} }) : null;
+  const workers = auto ? auto.workers : (spec.workers === undefined ? 1 : Number(spec.workers));
   if (!Number.isInteger(workers) || workers < 1 || workers > MAX_WORKERS) throw new Error(`workers must be 1-${MAX_WORKERS}`);
-  const deps = resolveDeps(plan); // before anything is created
   const project = store.resolveProject(spec.project);
   const id = 'r' + crypto.randomBytes(4).toString('hex');
   // create in dependency order so each task's depends_on can hold real ids
@@ -83,16 +68,18 @@ function createRun(store, spec = {}) {
   for (const i of order) {
     const t = plan[i];
     const body = [t.description, t.acceptance ? `**Acceptance criteria:** ${[].concat(t.acceptance).join('; ')}` : '', t.scope ? `**File scope:** ${[].concat(t.scope).join(', ')}` : ''].filter(Boolean).join('\n\n');
-    const rec = store.create('task', { title: String(t.title).trim(), project, priority: t.priority || 'medium', depends_on: deps[i].map((d) => ids[d]).join(', ') || undefined, team_run: id, ...(t.scope ? { scope: [].concat(t.scope).join(', ') } : {}), body });
+    const rec = store.create('task', { title: String(t.title).trim(), project, priority: t.priority || 'medium', depends_on: deps[i].map((d) => ids[d]).join(', ') || undefined, team_run: id, role: planner.roleOf(t.role), ...(t.scope ? { scope: [].concat(t.scope).join(', ') } : {}), body });
     ids[i] = rec.id;
   }
   const b = spec.budget || {};
   const run = {
     id, project, agent: String(spec.agent || 'claude-code'), workers, lease_ms: Number(spec.leaseMs) > 0 ? Number(spec.leaseMs) : DEFAULT_LEASE_MS,
     budget: { maxRuns: Number(b.maxRuns) > 0 ? Number(b.maxRuns) : null, maxMinutes: Number(b.maxMinutes) > 0 ? Number(b.maxMinutes) : null },
+    max_retries: Number.isInteger(spec.maxRetries) && spec.maxRetries >= 0 ? Math.min(spec.maxRetries, 10) : MAX_RETRIES,
+    workers_reason: auto ? auto.reason : undefined,
     started: nowOf(spec), runs: 0, stopped: false, budget_exhausted: false, finished: false, needs_user: [],
     slots: Array.from({ length: workers }, (_, k) => ({ slot: `w${k + 1}`, session: `team-${id}-w${k + 1}`, task: null, last_beat: 0 })),
-    tasks: ids.map((tid, i) => ({ id: tid, title: String(plan[i].title).trim(), deps: deps[i].map((d) => ids[d]), status: 'queued', fails: 0, bad_slots: [], attempts: [] })),
+    tasks: ids.map((tid, i) => ({ id: tid, title: String(plan[i].title).trim(), deps: deps[i].map((d) => ids[d]), role: planner.roleOf(plan[i].role), status: 'queued', fails: 0, bad_slots: [], attempts: [], ...(reviewIdx[i] !== undefined ? { review_of: ids[reviewIdx[i]] } : {}) })),
   };
   save(store.vault, run);
   return { runId: id, tasks: run.tasks.map((t) => ({ id: t.id, title: t.title })), slots: run.slots.map((s) => s.session) };
@@ -102,6 +89,7 @@ const slotOfTask = (run, taskId) => run.slots.find((s) => s.task === taskId);
 const byId = (run, id) => run.tasks.find((t) => t.id === id);
 // ready = still queued and every dependency done (a blocked dependency holds its dependents; others continue)
 const readyTasks = (run) => run.tasks.filter((t) => t.status === 'queued' && t.deps.every((d) => (byId(run, d) || {}).status === 'done'));
+const builtBy = (run, id) => ((byId(run, id) || {}).attempts || []).map((a) => a.slot);
 const unfinished = (run) => run.tasks.filter((t) => t.status !== 'done');
 const finishCheck = (run) => { run.finished = !run.tasks.some((t) => t.status === 'running') && !readyTasks(run).length; };
 
@@ -121,18 +109,19 @@ function failTask(store, run, ts, slotName, why, at) {
     store.update(ts.id, { status: 'todo', assignee: null, owner_session: null, append: `**${iso(at).slice(0, 16).replace('T', ' ')} · Team run ${run.id}:** the AI account hit a usage limit (${String(why).slice(0, 160)}). Not counted as a failure; the run waits and tries again.` });
     return;
   }
+  const maxRetries = run.max_retries === undefined ? MAX_RETRIES : run.max_retries;
   const s = run.slots.find((x) => x.slot === slotName); if (s && s.task === ts.id) s.task = null;
   ts.fails++; if (slotName && !ts.bad_slots.includes(slotName)) ts.bad_slots.push(slotName);
   const stamp = `**${iso(at).slice(0, 16).replace('T', ' ')} · Team run ${run.id}:**`;
   // assignee/owner_session are cleared so orchestra's lease logic (real clock) does not keep the dead owner "active"
-  if (NEEDS_PERMISSION.test(String(why || ''))) ts.fails = Math.max(ts.fails, MAX_RETRIES + 1);
-  if (ts.fails > MAX_RETRIES) {
+  if (NEEDS_PERMISSION.test(String(why || ''))) ts.fails = Math.max(ts.fails, maxRetries + 1);
+  if (ts.fails > maxRetries) {
     ts.status = 'blocked';
     run.needs_user.push({ taskId: ts.id, why: `Failed ${ts.fails} times (last: ${why}). Needs your decision.` });
     store.update(ts.id, { status: 'blocked', assignee: null, owner_session: null, append: `${stamp} failed ${ts.fails} times (${why}). Blocked: needs the user. Tasks that depend on it are held; the rest continue.` });
   } else {
     ts.status = 'queued';
-    store.update(ts.id, { status: 'todo', assignee: null, owner_session: null, append: `${stamp} attempt ${ts.fails} failed (${why}). Will retry on another worker (${MAX_RETRIES + 1 - ts.fails} attempt(s) left).` });
+    store.update(ts.id, { status: 'todo', assignee: null, owner_session: null, append: `${stamp} attempt ${ts.fails} failed (${why}). Will retry on another worker (${maxRetries + 1 - ts.fails} attempt(s) left).` });
   }
 }
 
@@ -152,6 +141,8 @@ function tick(store, runId, opts = {}) {
       out.released.push({ taskId: s.task, slot: s.slot });
       if (!dry) failTask(store, run, byId(run, s.task), s.slot, `worker ${s.slot} sent no heartbeat for ${Math.round(run.lease_ms / 60000)} min`, at);
     }
+    // restart safety: a task marked running that no slot holds (crash between two writes) goes back to the queue
+    if (!dry) for (const t of run.tasks) if (t.status === 'running' && !slotOfTask(run, t.id)) failTask(store, run, t, (t.attempts[t.attempts.length - 1] || {}).slot, 'interrupted: no worker holds this task any more', at);
     const isSpent = (n) => n >= (run.budget.maxRuns || Infinity) || !!(run.budget.maxMinutes && at - run.started >= run.budget.maxMinutes * 60e3);
     if (run.limit_until && at < run.limit_until) { out.limited = { until: new Date(run.limit_until).toISOString(), why: run.limit_why }; if (!dry) save(vault, run); return out; }
     const want = []; let n = run.runs;
@@ -161,15 +152,18 @@ function tick(store, runId, opts = {}) {
       const taken = new Set(want.map((w) => w.ts.id));
       const cand = readyTasks(run).filter((t) => !taken.has(t.id));
       // prefer a task this slot has not failed yet; with a single slot (or every slot failed it) retry anyway
-      const ts = cand.find((t) => !t.bad_slots.includes(s.slot)) || cand.find((t) => run.slots.every((x) => t.bad_slots.includes(x.slot)));
+      // an independent reviewer is never the slot that built the work (with one slot it runs as a separate -qa session)
+      const okFor = (t) => !t.review_of || run.slots.length === 1 || !builtBy(run, t.review_of).includes(s.slot);
+      const ts = cand.filter(okFor).find((t) => !t.bad_slots.includes(s.slot)) || cand.filter(okFor).find((t) => run.slots.every((x) => t.bad_slots.includes(x.slot)));
       if (!ts) continue;
       n++;
       if (dry) { want.push({ ts, s }); continue; }
-      try { orchestra.claim(store, ts.id, run.agent, s.session); } catch { n--; continue; } // someone else owns it
-      ts.status = 'running'; s.task = ts.id; s.last_beat = at; ts.attempts.push({ slot: s.slot, session: s.session, at }); run.runs++;
+      const session = ts.review_of && builtBy(run, ts.review_of).includes(s.slot) ? s.session + '-qa' : s.session; // reviewer never shares the builder's session
+      try { orchestra.claim(store, ts.id, run.agent, session); } catch { n--; continue; } // someone else owns it
+      ts.status = 'running'; s.task = ts.id; s.last_beat = at; ts.attempts.push({ slot: s.slot, session, at }); run.runs++;
       save(vault, run); // persisted BEFORE launching: a crash can lose a launch but never repeat one
       const t = store.get(ts.id);
-      try { const lr = opts.launch({ task: { id: ts.id, title: ts.title, body: t ? t.body : '', project: run.project }, slot: s.slot, session: s.session }); if (lr && lr.job) ts.attempts[ts.attempts.length - 1].job = lr.job; if (lr && lr.workspace) ts.workspace = lr.workspace; /* runner job id, used to notice a worker that exited silently */ out.launched.push({ taskId: ts.id, slot: s.slot, session: s.session }); } catch (e) {
+      try { const lr = opts.launch({ task: { id: ts.id, title: ts.title, body: t ? t.body : '', project: run.project, role: ts.role || 'builder', tier: planner.tierOf(ts.role) }, slot: s.slot, session }); if (lr && lr.job) ts.attempts[ts.attempts.length - 1].job = lr.job; if (lr && lr.workspace) ts.workspace = lr.workspace; /* runner job id, used to notice a worker that exited silently */ out.launched.push({ taskId: ts.id, slot: s.slot, session, role: ts.role }); } catch (e) {
         // the computer is already running as many agents as allowed: undo this assignment and try on a later tick
         // (counting it as a failed attempt would block healthy tasks just because the machine was busy)
         if (e && e.code === 'BUSY') { s.task = null; ts.status = 'queued'; ts.attempts.pop(); run.runs--; store.update(ts.id, { status: 'todo', assignee: null, owner_session: null }); out.busy = true; break; }

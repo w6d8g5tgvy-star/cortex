@@ -7,6 +7,7 @@
 //    only edit inside its start folder, so that is also what keeps it there. When the worker reports success the
 //    supervisor merges the workspace (git merge --no-ff; a conflict changes nothing and goes to the user).
 const team = require('./team');
+const planner = require('./planner');
 const agents = require('./agents');
 const settings = require('./settings');
 const sessions = require('./sessions');
@@ -19,7 +20,7 @@ const PERMISSIONS = ['default', 'acceptEdits', 'plan'];
 const DEFAULT_MODEL = 'sonnet'; // workers do bounded tasks: a lower-cost model by default, configurable per approval
 
 /** The USER approves a run for real launching. Never called from an AI-reachable path (see team-api.js). */
-function approve(store, runId, { by, tool = 'claude', model, permission, maxMinutes } = {}) {
+function approve(store, runId, { by, tool = 'claude', model, permission, maxMinutes, roleModels } = {}) {
   by = String(by || '').trim();
   if (!by) throw new Error('approve needs `by`: who is approving this run');
   if (!agents.TOOLS[tool]) throw new Error(`Unknown agent tool "${tool}"`);
@@ -29,7 +30,7 @@ function approve(store, runId, { by, tool = 'claude', model, permission, maxMinu
   const cleaned = agents.cleanModel(model === undefined ? (tool === 'claude' ? DEFAULT_MODEL : undefined) : model) || null;
   return team.update(store, runId, (run) => {
     if (run.stopped) throw new Error('This run was stopped; create a new one.');
-    run.launcher = { approvedBy: by, approvedAt: Date.now(), tool, model: cleaned, permission: permission || 'acceptEdits', maxMinutes: mm };
+    run.launcher = { approvedBy: by, approvedAt: Date.now(), tool, model: cleaned, permission: permission || 'acceptEdits', maxMinutes: mm, roleModels: roleModels === true };
     return { runId, ...run.launcher };
   });
 }
@@ -39,7 +40,8 @@ const isApproved = (run) => !!(run && run.launcher && run.launcher.approvedBy);
 function prompt(run, task, slot, session, detail, branch) {
   return [
     `You are worker ${slot} (session ${session}) in AI team run ${run.id}. Do exactly ONE task, then report.`,
-    '', `TASK ${task.id}: ${task.title}`, '', String(detail || '').trim() || '(no further description)', '',
+    '', ...(task.role && planner.ROLES[task.role] ? [`Your role: ${task.role}. ${planner.ROLES[task.role].brief}`, ''] : []),
+    `TASK ${task.id}: ${task.title}`, '', String(detail || '').trim() || '(no further description)', '',
     'How to work:',
     `- This folder is your own isolated copy of the project (git worktree${branch ? `, branch ${branch}` : ''}). Work only here and only on the files in the File scope above.`,
     `- Call the MCP tool team_heartbeat {run: "${run.id}", slot: "${slot}"} every few minutes. If the answer says stopped or paused, stop working at once.`,
@@ -65,7 +67,9 @@ function makeLauncher(store, runner, run) {
     let w;
     try { w = ws.open(cwd, { taskId: task.id, agent: `team ${slot}`, session, files: scope }); }
     catch (e) { if (/overlaps/.test(e.message)) throw Object.assign(new Error(e.message), { code: 'BUSY' }); throw e; } // files held by another task: wait, not a failure
-    const r = runner.launch({ tool: L.tool, model: L.model || undefined, prompt: prompt(cur, task, slot, session, task.body, w.branch), cwd: w.path, permission: L.permission, maxMinutes: Math.min(L.maxMinutes, conf.maxMinutes || L.maxMinutes), project: cur.project, task: task.id, from: session });
+    // per-role model tiers are opt-in at approval (default keeps the single approved model: never silently costlier)
+    const model = L.roleModels && L.tool === 'claude' && task.role ? planner.modelForRole(task.role) : (L.model || undefined);
+    const r = runner.launch({ tool: L.tool, model, prompt: prompt(cur, task, slot, session, task.body, w.branch), cwd: w.path, permission: L.permission, maxMinutes: Math.min(L.maxMinutes, conf.maxMinutes || L.maxMinutes), project: cur.project, task: task.id, from: session });
     return { job: r && r.id, workspace: w.id };
   };
 }

@@ -18,7 +18,7 @@ async function handle(req, res, { p, m, store, runner, send, body, local = true,
     let b; try { b = await body(); } catch { return fail(400, new Error('Invalid JSON')), true; }
     try {
       if (p === '/api/team/stop') { const r = team.stopRun(store, b.id); store.log({ agent, action: 'team.stop', summary: `Stopped team run ${b.id}` }); return send(res, 200, r), true; }
-      const r = tl.approve(store, b.id, { by: agent, tool: b.tool, model: b.model, permission: b.permission, maxMinutes: b.maxMinutes });
+      const r = tl.approve(store, b.id, { by: agent, tool: b.tool, model: b.model, permission: b.permission, maxMinutes: b.maxMinutes, roleModels: b.roleModels });
       store.log({ agent, action: 'team.approve', summary: `Approved team run ${b.id} for launching (${r.tool}${r.model ? ' ' + r.model : ''}, ${r.permission})` });
       return send(res, 200, r), true;
     } catch (e) { return fail(400, e), true; }
