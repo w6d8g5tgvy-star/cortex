@@ -579,6 +579,43 @@ function buildTools(store) {
       },
     },
     {
+      name: 'computers',
+      description: 'Which of the user\'s computers can run agent work right now: this computer and paired ones, whether each is online, when it was last seen, and how many agent jobs are waiting or running on it. Read-only. Phones are not listed.',
+      inputSchema: { type: 'object', properties: {} },
+      run: () => {
+        const jobs = require('./jobs');
+        const conf = settings.load(store.vault).agents;
+        const active = jobs.list(store.vault, { limit: 200 }).map((j) => ({ device: j.device, state: jobs.lifecycle(j) })).filter((j) => !['succeeded', 'failed', 'cancelled', 'rejected'].includes(j.state));
+        const load = (id) => ({ waiting: active.filter((j) => j.device === id && ['awaiting_approval', 'queued'].includes(j.state)).length, running: active.filter((j) => j.device === id && ['acknowledged', 'running'].includes(j.state)).length });
+        const paired = require('./devices').list(store.vault).filter((d) => d.kind === 'computer' && !d.revoked);
+        return {
+          agent_control: conf.enabled ? 'on' : 'off (the user turns it on in Settings → Agent control)',
+          paused: !!require('./pause').get(store.vault),
+          computers: [
+            { name: 'This computer', main: true, online: true, ...load('local') },
+            ...paired.map((d) => ({ name: d.name, main: false, online: !!d.online, last_seen: d.lastSeen, platform: d.platform, version: d.version, ...load(d.id) })),
+          ],
+        };
+      },
+    },
+    {
+      name: 'release_status',
+      description: 'The Cortex version running on the main computer, the last update (from which version, whether it started fine or was rolled back) and the most recent vault backups. Read-only: releasing and installing stay with the user.',
+      inputSchema: { type: 'object', properties: {} },
+      run: () => {
+        const up = require('./updater');
+        const p = up.readPending();
+        const backups = require('./backup').listBackups(store.vault).slice(0, 3).map((b) => ({ name: b.name, size_kb: Math.round(b.size / 1024) }));
+        return {
+          version: up.currentVersion(),
+          last_update: p ? { from: p.from, to: p.to, at: p.ts, confirmed: !!p.confirmed, rolled_back: !!p.rolledBack, failed_version: p.failedVersion } : null,
+          auto_update: !!settings.load(store.vault).updates.auto,
+          vault_backups: backups,
+          note: 'Publishing a release needs the user\'s approval; this tool cannot release or install anything.',
+        };
+      },
+    },
+    {
       name: 'agent_job_cancel',
       description: 'Stop an agent job: a job waiting for approval or queued is cancelled at once; a running one is stopped within seconds. Safe to call twice. Recorded in the activity log.',
       inputSchema: { type: 'object', required: ['id'], properties: { id: str('Job id'), reason: str('Why (optional, shown to the user)') } },

@@ -85,6 +85,16 @@ try {
   require('../src/pause').resume(vault, { by: 'you' });
   ok('while the user has paused Cortex no launch or retry is accepted');
 
+  const pc = tool('computers').run({});
+  assert.strictEqual(pc.agent_control, 'on'); assert.strictEqual(pc.paused, false);
+  const here = pc.computers.find((c) => c.main);
+  assert.ok(here && here.online, 'this computer is listed and online');
+  assert.ok(typeof here.waiting === 'number' && typeof here.running === 'number');
+  assert.ok(!JSON.stringify(pc).includes('dev-'), 'no internal device ids');
+  const rs = tool('release_status').run({});
+  assert.match(rs.version, /^\d+\.\d+\.\d+/); assert.ok(Array.isArray(rs.vault_backups)); assert.match(rs.note, /approval/);
+  ok('computers and release_status are read-only views (online state, job load, version, backups)');
+
   const names = createMcp(store).tools.map((t) => t.name);
   assert.ok(!names.some((x) => /shell|exec_command|run_command/.test(x)), 'no shell endpoint');
   ok('no arbitrary shell tool is exposed');
