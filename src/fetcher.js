@@ -138,7 +138,7 @@ async function searchYouTube(query, n = 10, filters = {}) {
   } catch { /* try yt-dlp */ }
   const bin = process.env.CORTEX_YTDLP || await media.which('yt-dlp');
   if (!bin) throw new Error('YouTube search returned nothing (and yt-dlp is not installed)');
-  const j = JSON.parse(await run(bin, ['--flat-playlist', '-J', '--no-warnings', `ytsearch${n}:${query}`], 90000));
+  const j = JSON.parse(await retry.withRetry(() => run(bin, ['--flat-playlist', '-J', '--no-warnings', `ytsearch${n}:${query}`], 90000), { retries: 1, base: 1000 }));
   return (j.entries || []).filter((e) => e && e.id).map((e) => ({ id: e.id, title: e.title, channel: e.channel || e.uploader, duration: e.duration || undefined, views: e.view_count || undefined, snippet: e.description || '' }));
 }
 

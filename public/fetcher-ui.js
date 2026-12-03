@@ -334,3 +334,28 @@
     return r;
   };
 })();
+
+// ---------- lesson quality: confidence, single-source flag and rejected techniques (collapsible) ----------
+(() => {
+  const orig = window.renderFetcher;
+  if (typeof orig !== 'function') return;
+  window.renderFetcher = async function (...a) {
+    const r = await orig.apply(this, a);
+    try {
+      if (S.route[0] !== 'fetcher' || document.getElementById('lq-panel')) return r;
+      const d = await api('/api/lessons/quality');
+      const ls = (d.lessons || []).filter((l) => l.techniques.length || l.rejected.length);
+      if (!ls.length) return r;
+      const nRej = ls.reduce((s, l) => s + l.rejected.length, 0);
+      const p = document.createElement('details');
+      p.className = 'panel'; p.id = 'lq-panel'; p.style.marginBottom = '16px';
+      p.innerHTML = `<summary style="cursor:pointer"><b>Lesson quality</b> <span class="small muted">confidence per technique${nRej ? ` · ${nRej} rejected` : ''}</span></summary>` + ls.map((l) => `<div style="margin-top:10px"><b>${esc(l.title)}</b>` +
+        l.techniques.map((t) => `<div class="small" style="padding:2px 0">${esc(t.name)} <span class="muted">· confidence ${typeof t.confidence === 'number' ? Math.round(t.confidence * 100) + '%' : 'n/a'}</span>${t.single_source ? ' <span style="color:var(--warn)">· single source</span>' : ''}</div>`).join('') +
+        (l.rejected.length ? `<div class="small" style="margin-top:4px;color:var(--warn)">Rejected (not served to agents):</div>` + l.rejected.map((x) => `<div class="small muted">${esc(x.name || '(unnamed)')}: ${esc((x.problems || []).join(', '))}</div>`).join('') : '') + '</div>').join('');
+      if (document.getElementById('lq-panel') || S.route[0] !== 'fetcher') return r;
+      const head = document.querySelector('#main .page-head');
+      if (head && head.nextSibling) head.parentNode.insertBefore(p, head.nextSibling); else document.querySelector('#main').prepend(p);
+    } catch (e) { console.warn('lesson quality panel', e); }
+    return r;
+  };
+})();

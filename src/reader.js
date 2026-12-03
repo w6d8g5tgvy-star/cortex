@@ -262,7 +262,7 @@ async function readVideo(id, opts = {}) {
   if (track) {
     for (let attempt = 0; attempt < 3 && !transcript; attempt++) {
       try {
-        const raw = (await media.safeFetch(track.url, { accept: '*/*' })).text;
+        const raw = (await require('./source-retry').withRetry(() => media.safeFetch(track.url, { accept: '*/*' }), { retries: 1, base: opts.retryMs ?? 400, isRetryable: (e) => !/429/.test(e.message) && require('./source-retry').isTransient(e) })).text; // 429 keeps its own slower retry below
         const cues = dedupeCues(media.parseCaptions(raw));
         const fixed = correctTerms(cleanSpeech(media.formatTranscript(cues)), glossary, `${info.title} ${description}`);
         transcript = fixed.text; fixes = fixed.fixes; source = track.auto ? 'auto-captions' : 'subtitles';

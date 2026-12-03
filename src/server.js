@@ -942,6 +942,16 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       }
       return send(res, 200, { lessons: out });
     }
+    // ---- lesson quality: confidence / single-source per technique, and techniques rejected by the comprehension check ----
+    if (p === '/api/lessons/quality' && m === 'GET') {
+      store.scan(false);
+      const out = [];
+      for (const r of store.list('note').filter((n) => n.meta.fetcher_lesson)) {
+        let t = []; let rej = []; try { t = JSON.parse(r.meta.fetcher_lesson); rej = JSON.parse(r.meta.fetcher_rejected || '[]'); } catch { continue; }
+        out.push({ id: r.id, title: r.title, techniques: t.map((x) => ({ name: x.name, confidence: x.confidence, single_source: x.single_source !== undefined ? x.single_source : (x.sources || []).length < 2 })), rejected: rej });
+      }
+      return send(res, 200, { lessons: out });
+    }
     if (p === '/api/lessons/quarantine' && m === 'POST') {
       const b = await json();
       const r = store.must(b.id);
