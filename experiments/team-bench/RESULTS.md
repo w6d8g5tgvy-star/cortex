@@ -30,3 +30,15 @@ A fair test of "strong lead + cheaper workers" needs larger tasks that genuinely
 3. **The harness cut the lead's plan off at 2000 characters.** This was a benchmark bug, not a Cortex bug.
 
 Raw data is in results.jsonl. The pre-fix and invalid runs are labelled there and excluded from the table.
+
+## 2.6 candidate re-run (Dec 3, 2026, intel-2.6 at b2fb9bc)
+This was the live end-to-end check of the integrated build: real Claude Code workers, the real team scheduler and launcher, isolated git worktrees, and the supervisor merge. The fixture and hidden tests are the same as above.
+
+| Arm | Score | Wall time | Cost (API-price equivalent) | Retries | Merged |
+|---|---|---|---|---|---|
+| Sonnet alone | 35/35 | 58 s | $0.36 | – | – |
+| Opus lead + `workers:'auto'` Sonnet workers (auto chose 4: "4 independent task(s) can run together") | 35/35 | 495 s | $1.54 (lead $0.78, workers $0.76) | 0 | 4/4, 0 conflicts |
+
+- The integrated build works end to end: every task was merged on its first attempt and nothing needed the user.
+- The conclusion has not changed: on 4 small, clearly specified tasks, Sonnet alone is about 4 times cheaper and 8 times faster. `workers:'auto'` sizes the team by how many tasks can run independently, not by how big they are. Adding a size or effort signal to auto-sizing is a follow-up and was not part of 2.6.
+- Each arm was run once (n=1).
