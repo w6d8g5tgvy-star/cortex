@@ -1,7 +1,7 @@
 {
-  "version": "2.6.0",
+  "version": "2.7.0",
   "branch": "main",
   "url": "https://codeload.github.com/w6d8g5tgvy-star/cortex/tar.gz/refs/heads/main",
-  "notes": "Cortex 2.6 (Intelligence & Autonomy). Fetcher retries failed sources and checks lesson quality: each technique gets a confidence score and a single-source flag, and there is a new Lesson quality panel. Lesson matching is sharper. Memory ranking is explainable and flags stale, superseded and conflicting notes; consolidation never deletes and can be undone; agents get a new memory_review tool. Teams can be planned from a goal with roles, and every build step gets an independent review (team_plan, plus automatic team sizing). Search is much faster (store search about 9 times faster, cold start about 3 times faster). Experiments are sandboxed and only recommend changes; nothing is applied without your OK. New: a Morning report page. Uploads go up to 50 MB. Backup/restore and rollback are tested, and the MCP tool docs are generated.",
-  "date": "2026-12-03T22:21:52.511Z"
+  "notes": "Cortex 2.7: safe, checkable autonomous work. You can give an AI (such as ChatGPT through the connector) a grant: which projects, computers, models and tools it may use, how many jobs at once and per day, a time limit per job and an expiry date. Only you can create or widen a grant, from this computer, and you can revoke it at any time. Goal runs: an agent works on a goal in its own copy of the project, then Cortex itself checks the result with tests you approved (plus hidden tests the agent cannot see) and undoes any edits to protected test files. It retries at most twice, then hands it back to you, and verified work waits on its own branch. Jobs now have clear states, survive restarts, can be cancelled and retried, and repeated requests do not start duplicates. See and control all of this under Agents → Autonomous work. Also fixed: a model chosen through the connector was ignored, so a grant's model limit could be bypassed.",
+  "date": "2026-12-04T03:34:42.751Z"
 }
