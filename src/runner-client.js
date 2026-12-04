@@ -211,7 +211,7 @@ async function runOne(conf, job, runner, sessions, log) {
   let run;
   try {
     await runner.available();
-    run = runner.launch({ tool: job.tool, model: job.model, prompt: job.prompt, project: job.project, task: job.task, cwd, permission: conf.permission || 'acceptEdits', maxMinutes: conf.maxMinutes || 120, briefText: job.brief, from: 'cortex (remote)' });
+    run = runner.launch({ tool: job.tool, model: job.model, prompt: job.prompt, project: job.project, task: job.task, cwd, permission: require('./agents').aiPermission(conf.permission), maxMinutes: conf.maxMinutes || 120, briefText: job.brief, from: 'cortex (remote)' });
   } catch (e) { await call(conf, '/api/runner/update', { id: job.id, status: 'error', step: e.message }); return; }
   log(`▶ ${job.id}: ${String(job.prompt || job.task).slice(0, 80)} (in ${cwd})`);
   let lastSave = Date.now();

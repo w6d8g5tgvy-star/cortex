@@ -495,4 +495,9 @@ function pickAgent(projectMeta, tool, model) {
   return { tool: t, model: cleanModel(m) };
 }
 
-module.exports = { MODELS, cleanModel, pickAgent, family, address, matches, createCommand, listCommands, claimCommands, claimInbox, takeReplies, sentBy, peers, completeCommand, deleteCommand, commandView, AgentRunner, folderAllowed, TOOLS };
+// Work an AI asked for (queued agent_launch jobs, grant-approved jobs, goal runs, jobs run on another computer) never
+// skips permission checks, whatever the computer's own setting: "bypassPermissions" is capped at "acceptEdits".
+// Only launches the user starts from the dashboard use the setting as-is.
+function aiPermission(mode) { return mode === 'bypassPermissions' || !mode ? 'acceptEdits' : mode; }
+
+module.exports = { aiPermission, MODELS, cleanModel, pickAgent, family, address, matches, createCommand, listCommands, claimCommands, claimInbox, takeReplies, sentBy, peers, completeCommand, deleteCommand, commandView, AgentRunner, folderAllowed, TOOLS };

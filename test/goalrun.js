@@ -38,7 +38,8 @@ function fakeRunner(plan) {
   let k = 0; const running = new Set(); const stopped = [];
   return {
     stopped, running: () => [...running],
-    launch({ cwd, prompt }) {
+    launch({ cwd, prompt, permission }) {
+      this.permissions = (this.permissions || []).concat(permission);
       const what = plan[Math.min(k, plan.length - 1)]; k++;
       const id = 'run-' + k;
       if (what === 'good') fs.writeFileSync(path.join(cwd, 'src', 'add.js'), GOOD);
@@ -65,9 +66,15 @@ try {
   assert.ok(!tools.some((x) => /profile_(set|create)|set_test/.test(x)), 'agents cannot define test commands');
   ok('only the user defines test profiles (fixed commands); agents can only pick one by name');
 
-  // 1. honest worker → verified on the first attempt, candidate left on its branch
+  // 1. honest worker → verified on the first attempt, candidate left on its branch.
+  // The computer is set to skip permission checks; goal-run workers must still get acceptEdits.
+  settings.update(vault, { agents: { permission: 'bypassPermissions' } });
   let r = GR.create(vault, { goal: 'Implement add(a, b)', acceptance: ['add returns the sum'], project: 'calc', profile: 'unit', needsApproval: false });
-  r = drive(fakeRunner(['good']), r.id);
+  const honest = fakeRunner(['good']);
+  r = drive(honest, r.id);
+  assert.deepStrictEqual(honest.permissions, ['acceptEdits'], 'AI-requested work never skips permission checks');
+  assert.strictEqual(require('../src/agents').aiPermission('default'), 'default');
+  settings.update(vault, { agents: { permission: 'acceptEdits' } });
   assert.strictEqual(r.state, 'verified', JSON.stringify(r.log));
   assert.strictEqual(r.baseline.ok, false, 'baseline fails before the work');
   const rep = GR.report(r);
@@ -76,7 +83,7 @@ try {
   assert.strictEqual(rep.metrics.interventions, 0); assert.strictEqual(rep.metrics.repairs, 0);
   assert.ok(!fs.existsSync(path.join(r.workspace.path, 'cortex-hidden-tests')), 'hidden tests are removed after evaluation');
   assert.strictEqual(fs.readFileSync(path.join(repo, 'src', 'add.js'), 'utf8').includes('todo'), true, 'the main branch is untouched (candidate only)');
-  ok('an honest worker is verified by the evaluator running the real tests, including hidden ones; nothing is merged');
+  ok('an honest worker is verified by the evaluator running the real tests, including hidden ones; nothing is merged; it never runs with permission checks skipped');
 
   // 2. a worker that deletes the tests: tamper detected and reverted; the repair round fixes it properly
   r = GR.create(vault, { goal: 'Implement add(a, b) v2', project: 'calc', profile: 'unit', needsApproval: false, maxRepairs: 1 });

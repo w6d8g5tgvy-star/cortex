@@ -211,7 +211,7 @@ function step(store, runner, r, { sessionOf } = {}) {
 
 function launch(store, runner, r, conf) {
   const prompt = workerPrompt(r);
-  const j = runner.launch({ tool: r.tool, model: r.model, prompt, cwd: r.workspace.path, permission: conf.permission || 'acceptEdits', maxMinutes: Math.min(r.maxMinutes, conf.maxMinutes || r.maxMinutes), project: r.project, from: r.from });
+  const j = runner.launch({ tool: r.tool, model: r.model, prompt, cwd: r.workspace.path, permission: require('./agents').aiPermission(conf.permission), maxMinutes: Math.min(r.maxMinutes, conf.maxMinutes || r.maxMinutes), project: r.project, from: r.from });
   r.attempts.push({ job: j && j.id, started: new Date().toISOString(), repair: r.attempts.length > 0 });
   r.state = 'working'; log(r, `${r.attempts.length > 1 ? 'Repair attempt' : 'Attempt'} ${r.attempts.length} started (${r.tool}${r.model ? ' ' + r.model : ''})`);
   return save(store.vault, r);

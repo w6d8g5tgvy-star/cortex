@@ -390,7 +390,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     if (!cwd || !agents.folderAllowed(cwd, s.folders)) return jobsMod.patch(vault, j.id, { status: 'error', step: 'Add an allowed folder first (Settings → Agent control).' });
     try {
       const pick = agents.pickAgent(proj && proj.meta, j.tool, j.model);
-      const r = runner.launch({ ...pick, prompt: j.prompt, cwd, permission: s.permission, maxMinutes: j.maxMinutes ? Math.min(j.maxMinutes, s.maxMinutes || j.maxMinutes) : s.maxMinutes, project: j.project, task: j.task, from: j.from });
+      const r = runner.launch({ ...pick, prompt: j.prompt, cwd, permission: agents.aiPermission(s.permission), maxMinutes: j.maxMinutes ? Math.min(j.maxMinutes, s.maxMinutes || j.maxMinutes) : s.maxMinutes, project: j.project, task: j.task, from: j.from });
       store.log({ agent: j.from, action: 'agent.start', summary: `Started ${pick.tool === 'codex' ? 'Codex' : 'Claude Code'} on this computer: ${String(j.prompt || j.task || '').slice(0, 120)}`, project: j.project, ref: j.id, device: 'This computer' });
       broadcast({ type: 'live' });
       return jobsMod.patch(vault, j.id, { status: 'running', runId: r.id, step: 'Running on this computer', startedAt: new Date().toISOString() });
@@ -1140,7 +1140,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     if (p === '/api/permissions' && m === 'GET') {
       const c = conf();
       return send(res, 200, {
-        agents: { canStart: c.agents.enabled, folders: c.agents.folders, permissionMode: c.agents.permission, maxMinutes: c.agents.maxMinutes, phoneApprovals: c.agents.phoneApprovals, aiLaunchRequests: c.agents.autoApproveAgentLaunch ? 'auto-approved' : 'need your approval' },
+        agents: { canStart: c.agents.enabled, folders: c.agents.folders, permissionMode: c.agents.permission, aiRequestedWork: agents.aiPermission(c.agents.permission), maxMinutes: c.agents.maxMinutes, phoneApprovals: c.agents.phoneApprovals, aiLaunchRequests: c.agents.autoApproveAgentLaunch ? 'auto-approved' : 'need your approval' },
         research: { agentRequests: c.fetcher.autoRunAgentRequests ? 'run automatically' : 'need your approval', dailyBudget: c.fetcher.dailyBudget, perRunBudget: c.fetcher.perRunBudget },
         devices: require('./devices').list(vault).map((d) => ({ name: d.name, kind: d.kind, online: d.online })), phoneAccess: c.remote.enabled,
         backups: (c.smartsave.targets || []).map((t) => ({ name: t.name, type: t.type })), routing: c.routing.mode, qaBlocks: c.qa.block,
