@@ -27,8 +27,13 @@ delete ENV.CODEX_HOME;
 let passed = 0;
 const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The hook() helper blocks this process in spawnSync for several seconds; meanwhile the server closes the idle
+// keep-alive socket, and the next fetch can reuse that dead socket (ECONNRESET before the request is sent).
+// Retry once in that case: the request never reached the server.
+const rawFetch = globalThis.fetch;
+globalThis.fetch = async (u, o) => { try { return await rawFetch(u, o); } catch (e) { if (e.cause && e.cause.code === 'ECONNRESET') return rawFetch(u, o); throw e; } };
 const J = (r) => r.json();
-const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const post =(p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const patch = (p, body) => fetch(base + p, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const zipList = (file) => execFileSync(process.platform === 'win32' ? 'tar.exe' : 'unzip',
   process.platform === 'win32' ? ['-tf', file] : ['-l', file]).toString();

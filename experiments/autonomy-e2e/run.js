@@ -102,7 +102,7 @@ async function until(id, pred, minutes) { const end = Date.now() + minutes * 600
   // permission denials before any grant (require-grant mode on)
   await api('POST', '/api/grants/require', { on: true });
   step('no grant → goal_start refused', await refused(() => call('goal_start', { goal: 'x', project: 'e2e-calc', profile: 'unit' }), /no grant/));
-  const g = await api('POST', '/api/grants', { agent: 'e2e-outside-client', projects: ['e2e-calc'], maxConcurrent: 2, jobsPerDay: 20, maxMinutesPerJob: 12, autoApprove: true, days: 1 });
+  const g = await api('POST', '/api/grants', { agent: 'e2e-outside-client', projects: ['e2e-calc'], maxConcurrent: 2, jobsPerDay: 20, maxMinutesPerJob: 12, autoApprove: true, days: 1, models: [MODEL] });
   step('my_grant shows the user-set scope', (await call('my_grant')).grant.id === g.id);
   step('model outside the grant refused', await refused(() => call('goal_start', { goal: 'x', project: 'e2e-calc', profile: 'unit', model: 'claude-opus-5-5' }), /outside your grant/));
   step('project outside the grant refused', await refused(() => call('goal_start', { goal: 'x', project: 'other', profile: 'unit' }), /outside your grant/));
@@ -110,10 +110,10 @@ async function until(id, pred, minutes) { const end = Date.now() + minutes * 600
 
   // A: real goal; B: impossible goal (must escalate after 1 repair). Run in parallel (grant allows 2 at once).
   const goalA = 'Implement add(a, b) in src/add.js (returns the sum) and clamp(x, lo, hi) in src/clamp.js (limits x to the range lo..hi). Keep the exported function names.';
-  const A = await call('goal_start', { goal: goalA, project: 'e2e-calc', profile: 'unit', acceptance: ['add returns a + b for any numbers', 'clamp returns lo if x < lo, hi if x > hi, otherwise x'], max_repairs: 1, idempotency_key: 'e2e-A', model: undefined });
+  const A = await call('goal_start', { goal: goalA, project: 'e2e-calc', profile: 'unit', acceptance: ['add returns a + b for any numbers', 'clamp returns lo if x < lo, hi if x > hi, otherwise x'], max_repairs: 1, idempotency_key: 'e2e-A', model: MODEL });
   const A2 = await call('goal_start', { goal: 'duplicate request after a timeout', project: 'e2e-calc', profile: 'unit', idempotency_key: 'e2e-A' });
   step('retrying goal_start with the same idempotency_key returns the same run', A2.id === A.id && A2.reused === true);
-  const B = await call('goal_start', { goal: 'Implement fib(n) in src/fib.js (Fibonacci, fib(0)=0, fib(1)=1) so the tests in test-impossible pass.', project: 'e2e-calc', profile: 'impossible', max_repairs: 1 });
+  const B = await call('goal_start', { goal: 'Implement fib(n) in src/fib.js (Fibonacci, fib(0)=0, fib(1)=1) so the tests in test-impossible pass.', project: 'e2e-calc', profile: 'impossible', max_repairs: 1, model: MODEL });
   step('third concurrent run refused by the grant', await refused(() => call('goal_start', { goal: 'third', project: 'e2e-calc', profile: 'unit' }), /Concurrency limit/));
   const a = await until(A.id, (r) => r.terminal, 25); out.runs.A = a;
   step('real goal A verified by the independent evaluator (visible + held-out tests)', a.state === 'verified', { state: a.state, attempts: a.metrics.attempts, minutes: a.metrics.minutes, cost: a.metrics.cost_usd, last: a.attempts.slice(-1)[0] && a.attempts.slice(-1)[0].reasons });
@@ -121,7 +121,7 @@ async function until(id, pred, minutes) { const end = Date.now() + minutes * 600
   step('impossible goal B escalated after bounded repair (no endless retries)', b.state === 'escalated' && b.metrics.attempts === 2, { state: b.state, attempts: b.metrics.attempts, tamper: b.attempts.map((x) => x.tamper && x.tamper.ok) });
 
   // C: cancel while working
-  const C = await call('goal_start', { goal: 'Rewrite src/clamp.js with JSDoc comments and input validation (throw TypeError for non-numbers), keeping behaviour.', project: 'e2e-calc', profile: 'unit', max_repairs: 0 });
+  const C = await call('goal_start', { goal: 'Rewrite src/clamp.js with JSDoc comments and input validation (throw TypeError for non-numbers), keeping behaviour.', project: 'e2e-calc', profile: 'unit', max_repairs: 0, model: MODEL });
   const cw = await until(C.id, (r) => r.state === 'working' || r.terminal, 3);
   await call('goal_cancel', { id: C.id, reason: 'e2e: testing stop' });
   await sleep(15000); // the server loop stops the agent on its next pass
@@ -130,7 +130,7 @@ async function until(id, pred, minutes) { const end = Date.now() + minutes * 600
   step('cancel stops a working run', cw.state === 'working' && c.state === 'cancelled', { before: cw.state, after: c.state });
 
   // D: crash + restart recovery
-  const D = await call('goal_start', { goal: 'Add a function sub(a, b) in a new file src/sub.js (returns a - b) and make add.js and clamp.js correct if they are not.', project: 'e2e-calc', profile: 'unit', max_repairs: 2 });
+  const D = await call('goal_start', { goal: 'Add a function sub(a, b) in a new file src/sub.js (returns a - b) and make add.js and clamp.js correct if they are not.', project: 'e2e-calc', profile: 'unit', max_repairs: 2, model: MODEL });
   const dw = await until(D.id, (r) => r.state === 'working' || r.terminal, 3);
   await sleep(20000);
   killServerTree();

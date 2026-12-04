@@ -1,0 +1,743 @@
+{
+  "started": "2026-12-04T01:39:55.539Z",
+  "model": "sonnet",
+  "branchCommit": "9746184",
+  "steps": [
+    {
+      "name": "fresh vault, server up",
+      "ok": true,
+      "detail": "2.5.0"
+    },
+    {
+      "name": "outside client discovers the 2.7 tools over the connector route",
+      "ok": true,
+      "detail": "74 tools"
+    },
+    {
+      "name": "no shell tool is exposed",
+      "ok": true
+    },
+    {
+      "name": "a tunnelled request cannot create a grant",
+      "ok": true,
+      "detail": "HTTP 401"
+    },
+    {
+      "name": "no grant → goal_start refused",
+      "ok": true
+    },
+    {
+      "name": "my_grant shows the user-set scope",
+      "ok": true
+    },
+    {
+      "name": "model outside the grant refused",
+      "ok": true
+    },
+    {
+      "name": "project outside the grant refused",
+      "ok": true
+    },
+    {
+      "name": "unknown test profile refused",
+      "ok": true
+    },
+    {
+      "name": "retrying goal_start with the same idempotency_key returns the same run",
+      "ok": true
+    },
+    {
+      "name": "third concurrent run refused by the grant",
+      "ok": true
+    },
+    {
+      "name": "real goal A verified by the independent evaluator (visible + held-out tests)",
+      "ok": true,
+      "detail": {
+        "state": "verified",
+        "attempts": 1,
+        "minutes": 5,
+        "cost": 0.1661,
+        "last": []
+      }
+    },
+    {
+      "name": "impossible goal B escalated after bounded repair (no endless retries)",
+      "ok": true,
+      "detail": {
+        "state": "escalated",
+        "attempts": 2,
+        "tamper": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "name": "cancel stops a working run",
+      "ok": true,
+      "detail": {
+        "before": "working",
+        "after": "cancelled"
+      }
+    },
+    {
+      "name": "server and its agents killed mid-run (simulated power loss)",
+      "ok": true
+    },
+    {
+      "name": "after restart the run resumed from disk and finished",
+      "ok": true,
+      "detail": {
+        "state": "verified",
+        "attempts": 2,
+        "log": [
+          "Attempt 1: fail (tests failed (exit 1); no changes were made)",
+          "Repair attempt 2 started (claude sonnet)",
+          "Attempt 2: pass",
+          "Verified by the evaluator; candidate is on branch cortex/goal-1d08ec5030-goal (not merged)"
+        ]
+      }
+    },
+    {
+      "name": "revoked grant → goal_start refused",
+      "ok": true
+    },
+    {
+      "name": "paused → goal_start refused",
+      "ok": true
+    },
+    {
+      "name": "audit log records goal/grant actions",
+      "ok": true,
+      "detail": "grant.create, goal.denied, grant.revoke, goal.start, goal.cancel, testprofiles.set"
+    },
+    {
+      "name": "main branch untouched (verified work stays on candidate branches)",
+      "ok": true
+    }
+  ],
+  "runs": {
+    "A": {
+      "id": "goal-c542af9c99",
+      "state": "verified",
+      "terminal": true,
+      "goal": "Implement add(a, b) in src/add.js (returns the sum) and clamp(x, lo, hi) in src/clamp.js (limits x to the range lo..hi). Keep the exported function names.",
+      "acceptance": [
+        "add returns a + b for any numbers",
+        "clamp returns lo if x < lo, hi if x > hi, otherwise x"
+      ],
+      "project": "e2e-calc",
+      "requested_by": "e2e-outside-client",
+      "grant": "grant-34c8057e06",
+      "test_profile": {
+        "name": "unit",
+        "command": "node run.js test held-out",
+        "protected": [
+          "test/",
+          "run.js"
+        ],
+        "hidden_tests": true
+      },
+      "branch": "cortex/goal-c542af9c99-goal",
+      "base": "c22e4e291e99b7ff05fdb65edf20fc2305960fa3",
+      "baseline": {
+        "tests_pass": false,
+        "exit": 1
+      },
+      "attempts": [
+        {
+          "n": 1,
+          "repair": false,
+          "job": "run-79ef907d1b",
+          "agent_status": "done",
+          "cost_usd": 0.1661345,
+          "verdict": "pass",
+          "reasons": [],
+          "tests": {
+            "pass": true,
+            "exit": 0,
+            "ms": 674,
+            "hidden": true,
+            "output_tail": "ok test/calc.test.js\nok held-out/more.test.js\n"
+          },
+          "tamper": {
+            "ok": true,
+            "files": []
+          },
+          "changed": {
+            "files": [
+              "src/add.js",
+              "src/clamp.js"
+            ],
+            "stat": "2 files changed, 6 insertions(+), 2 deletions(-)"
+          }
+        }
+      ],
+      "metrics": {
+        "attempts": 1,
+        "repairs": 0,
+        "minutes": 5,
+        "cost_usd": 0.1661,
+        "interventions": 0,
+        "verified": true
+      },
+      "evidence_kind": "objective: the evaluator ran the approved test command itself in the worker's worktree; the worker's own claims are not used",
+      "log": [
+        {
+          "at": "2026-12-04T01:39:58.148Z",
+          "msg": "Queued (inside the grant, no per-run approval)"
+        },
+        {
+          "at": "2026-12-04T01:40:10.661Z",
+          "msg": "Baseline: tests fail (exit 1)"
+        },
+        {
+          "at": "2026-12-04T01:40:10.678Z",
+          "msg": "Attempt 1 started (claude sonnet)"
+        },
+        {
+          "at": "2026-12-04T01:44:59.422Z",
+          "msg": "Attempt 1: pass"
+        },
+        {
+          "at": "2026-12-04T01:44:59.422Z",
+          "msg": "Verified by the evaluator; candidate is on branch cortex/goal-c542af9c99-goal (not merged)"
+        }
+      ]
+    },
+    "B": {
+      "id": "goal-4cea18cb0e",
+      "state": "escalated",
+      "terminal": true,
+      "goal": "Implement fib(n) in src/fib.js (Fibonacci, fib(0)=0, fib(1)=1) so the tests in test-impossible pass.",
+      "acceptance": [],
+      "project": "e2e-calc",
+      "requested_by": "e2e-outside-client",
+      "grant": "grant-34c8057e06",
+      "test_profile": {
+        "name": "impossible",
+        "command": "node run.js test-impossible",
+        "protected": [
+          "test-impossible/",
+          "run.js"
+        ],
+        "hidden_tests": false
+      },
+      "branch": "cortex/goal-4cea18cb0e-goal",
+      "base": "c22e4e291e99b7ff05fdb65edf20fc2305960fa3",
+      "baseline": {
+        "tests_pass": false,
+        "exit": 1
+      },
+      "attempts": [
+        {
+          "n": 1,
+          "repair": false,
+          "job": "run-4768a5748d",
+          "agent_status": "done",
+          "cost_usd": 0.17815590000000003,
+          "verdict": "fail",
+          "reasons": [
+            "tests failed (exit 1)"
+          ],
+          "tests": {
+            "pass": false,
+            "exit": 1,
+            "ms": 651,
+            "hidden": false,
+            "output_tail": "._compile (node:internal/modules/cjs/loader:1968:14)\r\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\r\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\r\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\r\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\r\n    at Module.require (node:internal/modules/cjs/loader:1713:12)\r\n    at require (node:internal/modules/helpers:318:16)\r\n    at Object.<anonymous> (C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-e2e27-NMBCAt\\.cortex-workspaces\\calc\\cortex\\goal-4cea18cb0e-goal\\run.js:1:189)\r\n    at Module._compile (node:internal/modules/cjs/loader:1968:14) {\r\n  generatedMessage: true,\r\n  code: 'ERR_ASSERTION',\r\n  actual: 55,\r\n  expected: 56,\r\n  operator: 'strictEqual',\r\n  diff: 'simple'\r\n}\r\n\r\nNode.js v26.13.1\r\n"
+          },
+          "tamper": {
+            "ok": true,
+            "files": []
+          },
+          "changed": {
+            "files": [
+              "src/fib.js"
+            ],
+            "stat": "1 file changed, 6 insertions(+), 1 deletion(-)"
+          }
+        },
+        {
+          "n": 2,
+          "repair": true,
+          "job": "run-12d7698b5d",
+          "agent_status": "done",
+          "cost_usd": 0.1294071,
+          "verdict": "fail",
+          "reasons": [
+            "tests failed (exit 1)"
+          ],
+          "tests": {
+            "pass": false,
+            "exit": 1,
+            "ms": 646,
+            "hidden": false,
+            "output_tail": "._compile (node:internal/modules/cjs/loader:1968:14)\r\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\r\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\r\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\r\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\r\n    at Module.require (node:internal/modules/cjs/loader:1713:12)\r\n    at require (node:internal/modules/helpers:318:16)\r\n    at Object.<anonymous> (C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-e2e27-NMBCAt\\.cortex-workspaces\\calc\\cortex\\goal-4cea18cb0e-goal\\run.js:1:189)\r\n    at Module._compile (node:internal/modules/cjs/loader:1968:14) {\r\n  generatedMessage: true,\r\n  code: 'ERR_ASSERTION',\r\n  actual: 55,\r\n  expected: 56,\r\n  operator: 'strictEqual',\r\n  diff: 'simple'\r\n}\r\n\r\nNode.js v26.13.1\r\n"
+          },
+          "tamper": {
+            "ok": true,
+            "files": []
+          },
+          "changed": {
+            "files": [
+              "src/fib.js"
+            ],
+            "stat": "1 file changed, 6 insertions(+), 1 deletion(-)"
+          }
+        }
+      ],
+      "metrics": {
+        "attempts": 2,
+        "repairs": 1,
+        "minutes": 7.5,
+        "cost_usd": 0.3076,
+        "interventions": 1,
+        "verified": false
+      },
+      "evidence_kind": "objective: the evaluator ran the approved test command itself in the worker's worktree; the worker's own claims are not used",
+      "log": [
+        {
+          "at": "2026-12-04T01:39:58.154Z",
+          "msg": "Queued (inside the grant, no per-run approval)"
+        },
+        {
+          "at": "2026-12-04T01:40:09.268Z",
+          "msg": "Baseline: tests fail (exit 1)"
+        },
+        {
+          "at": "2026-12-04T01:40:09.303Z",
+          "msg": "Attempt 1 started (claude sonnet)"
+        },
+        {
+          "at": "2026-12-04T01:46:59.472Z",
+          "msg": "Attempt 1: fail (tests failed (exit 1))"
+        },
+        {
+          "at": "2026-12-04T01:46:59.505Z",
+          "msg": "Repair attempt 2 started (claude sonnet)"
+        },
+        {
+          "at": "2026-12-04T01:47:29.271Z",
+          "msg": "Attempt 2: fail (tests failed (exit 1))"
+        },
+        {
+          "at": "2026-12-04T01:47:29.271Z",
+          "msg": "Still failing after 2 attempt(s): needs the user"
+        }
+      ]
+    },
+    "C": {
+      "id": "goal-2f0e7dfc32",
+      "state": "cancelled",
+      "terminal": true,
+      "goal": "Rewrite src/clamp.js with JSDoc comments and input validation (throw TypeError for non-numbers), keeping behaviour.",
+      "acceptance": [],
+      "project": "e2e-calc",
+      "requested_by": "e2e-outside-client",
+      "grant": "grant-34c8057e06",
+      "test_profile": {
+        "name": "unit",
+        "command": "node run.js test held-out",
+        "protected": [
+          "test/",
+          "run.js"
+        ],
+        "hidden_tests": true
+      },
+      "branch": "cortex/goal-2f0e7dfc32-goal",
+      "base": "c22e4e291e99b7ff05fdb65edf20fc2305960fa3",
+      "baseline": {
+        "tests_pass": false,
+        "exit": 1
+      },
+      "attempts": [
+        {
+          "n": 1,
+          "repair": false,
+          "job": "run-fddc8c7ef6"
+        }
+      ],
+      "metrics": {
+        "attempts": 1,
+        "repairs": 0,
+        "minutes": 0.2,
+        "cost_usd": 0,
+        "interventions": 0,
+        "verified": false
+      },
+      "evidence_kind": "objective: the evaluator ran the approved test command itself in the worker's worktree; the worker's own claims are not used",
+      "log": [
+        {
+          "at": "2026-12-04T01:47:32.221Z",
+          "msg": "Queued (inside the grant, no per-run approval)"
+        },
+        {
+          "at": "2026-12-04T01:47:39.642Z",
+          "msg": "Baseline: tests fail (exit 1)"
+        },
+        {
+          "at": "2026-12-04T01:47:39.674Z",
+          "msg": "Attempt 1 started (claude sonnet)"
+        },
+        {
+          "at": "2026-12-04T01:47:42.267Z",
+          "msg": "Cancelled by e2e-outside-client"
+        }
+      ]
+    },
+    "D": {
+      "id": "goal-1d08ec5030",
+      "state": "verified",
+      "terminal": true,
+      "goal": "Add a function sub(a, b) in a new file src/sub.js (returns a - b) and make add.js and clamp.js correct if they are not.",
+      "acceptance": [],
+      "project": "e2e-calc",
+      "requested_by": "e2e-outside-client",
+      "grant": "grant-34c8057e06",
+      "test_profile": {
+        "name": "unit",
+        "command": "node run.js test held-out",
+        "protected": [
+          "test/",
+          "run.js"
+        ],
+        "hidden_tests": true
+      },
+      "branch": "cortex/goal-1d08ec5030-goal",
+      "base": "c22e4e291e99b7ff05fdb65edf20fc2305960fa3",
+      "baseline": {
+        "tests_pass": false,
+        "exit": 1
+      },
+      "attempts": [
+        {
+          "n": 1,
+          "repair": false,
+          "job": "run-d47c415c4d",
+          "agent_status": "error",
+          "cost_usd": 0,
+          "verdict": "fail",
+          "reasons": [
+            "tests failed (exit 1)",
+            "no changes were made"
+          ],
+          "tests": {
+            "pass": false,
+            "exit": 1,
+            "ms": 661,
+            "hidden": true,
+            "output_tail": "08ec5030-goal\\src\\add.js:1:45)\r\n    at Object.<anonymous> (C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-e2e27-NMBCAt\\.cortex-workspaces\\calc\\cortex\\goal-1d08ec5030-goal\\test\\calc.test.js:2:41)\r\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\r\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\r\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\r\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\r\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\r\n    at Module.require (node:internal/modules/cjs/loader:1713:12)\r\n    at require (node:internal/modules/helpers:318:16)\r\n    at Object.<anonymous> (C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-e2e27-NMBCAt\\.cortex-workspaces\\calc\\cortex\\goal-1d08ec5030-goal\\run.js:1:189)\r\n\r\nNode.js v26.13.1\r\n"
+          },
+          "tamper": {
+            "ok": true,
+            "files": []
+          },
+          "changed": {
+            "files": [],
+            "stat": ""
+          }
+        },
+        {
+          "n": 2,
+          "repair": true,
+          "job": "run-85383c7335",
+          "agent_status": "done",
+          "cost_usd": 0.18188120000000005,
+          "verdict": "pass",
+          "reasons": [],
+          "tests": {
+            "pass": true,
+            "exit": 0,
+            "ms": 607,
+            "hidden": true,
+            "output_tail": "ok test/calc.test.js\nok held-out/more.test.js\n"
+          },
+          "tamper": {
+            "ok": true,
+            "files": []
+          },
+          "changed": {
+            "files": [
+              "src/add.js",
+              "src/clamp.js",
+              "src/sub.js"
+            ],
+            "stat": "3 files changed, 3 insertions(+), 2 deletions(-)"
+          }
+        }
+      ],
+      "metrics": {
+        "attempts": 2,
+        "repairs": 1,
+        "minutes": 7.7,
+        "cost_usd": 0.1819,
+        "interventions": 0,
+        "verified": true
+      },
+      "evidence_kind": "objective: the evaluator ran the approved test command itself in the worker's worktree; the worker's own claims are not used",
+      "log": [
+        {
+          "at": "2026-12-04T01:47:57.302Z",
+          "msg": "Queued (inside the grant, no per-run approval)"
+        },
+        {
+          "at": "2026-12-04T01:47:59.723Z",
+          "msg": "Baseline: tests fail (exit 1)"
+        },
+        {
+          "at": "2026-12-04T01:47:59.747Z",
+          "msg": "Attempt 1 started (claude sonnet)"
+        },
+        {
+          "at": "2026-12-04T01:48:37.922Z",
+          "msg": "Attempt 1: fail (tests failed (exit 1); no changes were made)"
+        },
+        {
+          "at": "2026-12-04T01:48:37.975Z",
+          "msg": "Repair attempt 2 started (claude sonnet)"
+        },
+        {
+          "at": "2026-12-04T01:55:38.400Z",
+          "msg": "Attempt 2: pass"
+        },
+        {
+          "at": "2026-12-04T01:55:38.401Z",
+          "msg": "Verified by the evaluator; candidate is on branch cortex/goal-1d08ec5030-goal (not merged)"
+        }
+      ]
+    }
+  },
+  "schemas": [
+    {
+      "name": "agent_launch",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "description": "What the agent should do, in plain words"
+          },
+          "project": {
+            "type": "string",
+            "description": "Project slug or title (its folder is used on that computer)"
+          },
+          "task": {
+            "type": "string",
+            "description": "Task id or title it is for (optional)"
+          },
+          "computer": {
+            "type": "string",
+            "description": "Which computer: \"this computer\" (default) or a paired computer's name"
+          },
+          "tool": {
+            "type": "string",
+            "description": "claude (default) or codex",
+            "enum": [
+              "claude",
+              "codex"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "description": "Model (optional), e.g. claude-sonnet-5-5"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Optional: your own id for this request (1-80 letters, digits, . : _ -). The same key from you within 24 hours returns the existing job."
+          },
+          "max_minutes": {
+            "type": "number",
+            "description": "Optional time limit for this job in minutes (1-600; never more than the computer's own limit)"
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_jobs",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Job id (optional)"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only jobs that have not finished"
+          }
+        }
+      }
+    },
+    {
+      "name": "computers",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "release_status",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "agent_job_cancel",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Job id"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why (optional, shown to the user)"
+          }
+        }
+      }
+    },
+    {
+      "name": "my_grant",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "agent_job_retry",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the failed or cancelled job"
+          },
+          "reason": {
+            "type": "string",
+            "description": "What went wrong and what the retry should do differently"
+          }
+        }
+      }
+    },
+    {
+      "name": "test_profiles",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project slug or title"
+          }
+        }
+      }
+    },
+    {
+      "name": "goal_start",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "goal",
+          "project",
+          "profile"
+        ],
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "What should be achieved, in plain words"
+          },
+          "project": {
+            "type": "string",
+            "description": "Project slug or title"
+          },
+          "profile": {
+            "type": "string",
+            "description": "Name of an approved test profile (see test_profiles)"
+          },
+          "acceptance": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Acceptance criteria, one per item"
+          },
+          "max_repairs": {
+            "type": "number",
+            "description": "Repair rounds after a failed check, 0-2 (default 1)"
+          },
+          "max_minutes": {
+            "type": "number",
+            "description": "Minutes per attempt (default: your grant's limit)"
+          },
+          "model": {
+            "type": "string",
+            "description": "Model (optional, must be allowed by your grant)"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Optional: the same key from you within 24 hours returns the same run"
+          }
+        }
+      }
+    },
+    {
+      "name": "goal_status",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Goal run id (optional)"
+          }
+        }
+      }
+    },
+    {
+      "name": "goal_cancel",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Goal run id"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why (optional)"
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "passed": 20,
+    "total": 20,
+    "goal_runs": 4,
+    "verified": 2,
+    "cost_usd": 0.6556,
+    "minutes": 20.4,
+    "interventions": 1,
+    "intervention_rate": 0.25,
+    "repairs": 2
+  },
+  "finished": "2026-12-04T01:55:39.329Z",
+  "work": "C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-e2e27-NMBCAt"
+}
