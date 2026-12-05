@@ -1,0 +1,311 @@
+{
+  "started": "2026-12-05T18:34:48.726Z",
+  "commit": "66d2df9",
+  "model": "sonnet",
+  "fake": false,
+  "trials": 3,
+  "arms": [
+    "plain",
+    "cortex"
+  ],
+  "max_repairs": 1,
+  "rows": [
+    {
+      "arm": "plain",
+      "trial": 1,
+      "task": "price",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.3949,
+      "seconds": 79,
+      "pitfalls_served": 0,
+      "brief_tokens": 169,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "plain",
+      "trial": 1,
+      "task": "duration",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2713,
+      "seconds": 74,
+      "pitfalls_served": 0,
+      "brief_tokens": 177,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "plain",
+      "trial": 1,
+      "task": "percent",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2449,
+      "seconds": 64,
+      "pitfalls_served": 0,
+      "brief_tokens": 173,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "cortex",
+      "trial": 1,
+      "task": "price",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2567,
+      "seconds": 64,
+      "pitfalls_served": 0,
+      "brief_tokens": 208,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "cortex",
+      "trial": 1,
+      "task": "duration",
+      "state": "verified",
+      "verified": true,
+      "attempts": 1,
+      "first_attempt_pass": true,
+      "cost_usd": 0.1204,
+      "seconds": 33,
+      "pitfalls_served": 1,
+      "brief_tokens": 282,
+      "reasons": []
+    },
+    {
+      "arm": "cortex",
+      "trial": 1,
+      "task": "percent",
+      "state": "verified",
+      "verified": true,
+      "attempts": 1,
+      "first_attempt_pass": true,
+      "cost_usd": 0.119,
+      "seconds": 33,
+      "pitfalls_served": 1,
+      "brief_tokens": 278,
+      "reasons": []
+    },
+    {
+      "arm": "plain",
+      "trial": 2,
+      "task": "price",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2527,
+      "seconds": 64,
+      "pitfalls_served": 0,
+      "brief_tokens": 169,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "plain",
+      "trial": 2,
+      "task": "duration",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2429,
+      "seconds": 64,
+      "pitfalls_served": 0,
+      "brief_tokens": 177,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "plain",
+      "trial": 2,
+      "task": "percent",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.267,
+      "seconds": 74,
+      "pitfalls_served": 0,
+      "brief_tokens": 173,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "cortex",
+      "trial": 2,
+      "task": "price",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2793,
+      "seconds": 74,
+      "pitfalls_served": 0,
+      "brief_tokens": 208,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "cortex",
+      "trial": 2,
+      "task": "duration",
+      "state": "verified",
+      "verified": true,
+      "attempts": 1,
+      "first_attempt_pass": true,
+      "cost_usd": 0.13,
+      "seconds": 38,
+      "pitfalls_served": 1,
+      "brief_tokens": 282,
+      "reasons": []
+    },
+    {
+      "arm": "cortex",
+      "trial": 2,
+      "task": "percent",
+      "state": "verified",
+      "verified": true,
+      "attempts": 1,
+      "first_attempt_pass": true,
+      "cost_usd": 0.1139,
+      "seconds": 33,
+      "pitfalls_served": 1,
+      "brief_tokens": 278,
+      "reasons": []
+    },
+    {
+      "arm": "plain",
+      "trial": 3,
+      "task": "price",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2871,
+      "seconds": 79,
+      "pitfalls_served": 0,
+      "brief_tokens": 169,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "plain",
+      "trial": 3,
+      "task": "duration",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2631,
+      "seconds": 74,
+      "pitfalls_served": 0,
+      "brief_tokens": 177,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "plain",
+      "trial": 3,
+      "task": "percent",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2657,
+      "seconds": 74,
+      "pitfalls_served": 0,
+      "brief_tokens": 173,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "cortex",
+      "trial": 3,
+      "task": "price",
+      "state": "verified",
+      "verified": true,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2797,
+      "seconds": 69,
+      "pitfalls_served": 0,
+      "brief_tokens": 208,
+      "reasons": [
+        "tests failed (exit 1)"
+      ]
+    },
+    {
+      "arm": "cortex",
+      "trial": 3,
+      "task": "duration",
+      "state": "verified",
+      "verified": true,
+      "attempts": 1,
+      "first_attempt_pass": true,
+      "cost_usd": 0.1322,
+      "seconds": 38,
+      "pitfalls_served": 1,
+      "brief_tokens": 282,
+      "reasons": []
+    },
+    {
+      "arm": "cortex",
+      "trial": 3,
+      "task": "percent",
+      "state": "verified",
+      "verified": true,
+      "attempts": 1,
+      "first_attempt_pass": true,
+      "cost_usd": 0.1154,
+      "seconds": 33,
+      "pitfalls_served": 1,
+      "brief_tokens": 278,
+      "reasons": []
+    }
+  ],
+  "finished": "2026-12-05T18:52:43.987Z",
+  "summary": {
+    "plain": {
+      "runs": 9,
+      "verified": 9,
+      "first_try_pass_all": 0,
+      "first_try_pass_after_task1": "0/6",
+      "attempts": 18,
+      "cost_usd": 2.49,
+      "minutes": 10.8
+    },
+    "cortex": {
+      "runs": 9,
+      "verified": 9,
+      "first_try_pass_all": 6,
+      "first_try_pass_after_task1": "6/6",
+      "attempts": 12,
+      "cost_usd": 1.547,
+      "minutes": 6.9
+    }
+  }
+}
