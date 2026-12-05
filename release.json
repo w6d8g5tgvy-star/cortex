@@ -1,7 +1,7 @@
 {
-  "version": "2.7.0",
+  "version": "2.7.1",
   "branch": "main",
   "url": "https://codeload.github.com/w6d8g5tgvy-star/cortex/tar.gz/refs/heads/main",
-  "notes": "Cortex 2.7: safe, checkable autonomous work. You can give an AI (such as ChatGPT through the connector) a grant: which projects, computers, models and tools it may use, how many jobs at once and per day, a time limit per job and an expiry date. Only you can create or widen a grant, from this computer, and you can revoke it at any time. Goal runs: an agent works on a goal in its own copy of the project, then Cortex itself checks the result with tests you approved (plus hidden tests the agent cannot see) and undoes any edits to protected test files. It retries at most twice, then hands it back to you, and verified work waits on its own branch. Jobs now have clear states, survive restarts, can be cancelled and retried, and repeated requests do not start duplicates. See and control all of this under Agents → Autonomous work. Also fixed: a model chosen through the connector was ignored, so a grant's model limit could be bypassed.",
-  "date": "2026-12-04T03:34:42.751Z"
+  "notes": "Cortex 2.7.1: security fix. Work that an AI asks for (jobs launched through agent_launch, jobs approved by a grant, goal runs, and jobs on your other computers) no longer inherits the \"skip all permission checks\" setting; it runs with \"accept edits\" at most, so Codex jobs no longer get --dangerously-bypass-approvals-and-sandbox. Agents you launch yourself from the dashboard keep your setting. The permissions overview shows the mode AI-requested work gets.",
+  "date": "2026-12-04"
 }
