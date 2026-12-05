@@ -66,3 +66,64 @@ node experiments/paired-bench/run.js --trials=3 --model=sonnet
 ```
 
 The `--fake` run checks only the plumbing, and its numbers mean nothing. Keep the PC awake during real runs: two earlier test runs were invalidated by sleep.
+
+---
+
+# Harder test (v2): differently worded tasks plus a negative control
+
+- **Date:** Dec 5, 2026.
+- **Commits:** `a4ee5c6` for the retrieval change and `27ebeae` for the harness.
+- **Raw data:** `results/real-v2-2026-12-05T20-04-16-411Z.json` (trials 1–3), `results/real-v2-2026-12-05T22-33-44-605Z.json` (trial 4, the replacement) and `results/real-v2-2026-12-05T22-42-32-991Z.json` (a single diagnostic rerun).
+
+## Design
+
+- **Task 1 (price)** is the same lesson source as in v1.
+- **Tasks 2–3** share **no wording** with it: temperature readings (`toCelsius`) and book codes (`normalizeIsbn`), each with differently phrased acceptance text.
+- **Task 4 (bytes)** is a **negative control** where the convention does not apply, because every input is valid.
+
+## A finding before the run, now fixed
+
+An offline probe showed that word-overlap retrieval found **none** of the v2 lessons on its own merits. They only crossed the match threshold through two small score bonuses ("same project", "has a fix"). Cortex now serves **this project's evaluator findings to every goal in the project by design**, in their own "Learned in this project" section: the most recent 3, never leaking to other projects (tested).
+
+## Result: 4 trials, Sonnet
+
+Plain trial 1's ISBN run is excluded because the PC slept through it. Trial 4 was run as its replacement.
+
+| | plain | cortex |
+|---|---|---|
+| price (task 1, the control), first try | 0/4 | 0/4 |
+| **isbn, first try** | **1/3** | **4/4** |
+| temperature, first try | 0/4 | 0/4 |
+| **temperature, verified within 1 repair** | **0/4** | **4/4** |
+| bytes (negative control), first try | 4/4 | 4/4 |
+| Attempts | 25 | 24 |
+| Cost | $3.62 | $3.41 |
+
+## What the numbers mean, honestly
+
+- **ISBN:** the warning learned on prices transferred to a task with no shared wording: 4/4 first-try against 1/3.
+- **Negative control:** serving the lesson to a task where it does not apply did **no harm** (4/4 in both arms).
+- **Temperature is partly an artifact of my fixture.** A diagnostic rerun (plain, full checker output) showed what happens:
+  1. Attempt 1 threw on `"warm"`, which is the project convention Cortex already knew.
+  2. The repair fixed that, then returned −251.65 for `"21.5K"`. The worker sensibly supported Kelvin, but my hidden test expected `null`.
+
+  The task text never said that only C and F are allowed, so that hidden case was unfair. Cortex "won" because it skipped the first mistake and could spend its single repair on the Kelvin case. **The lesson saved one repair round; "plain always failed" mostly measures my ambiguous test.**
+
+  The task text now says "Celsius or Fahrenheit only … other units are not supported". Earlier runs used the old wording.
+- **Cost and time, v2 overall:** about the same in both arms ($3.41 vs $3.62). The v1 savings came from avoiding repairs. Here cortex still needed a repair on temperature, and the bytes control costs the same in both arms.
+- **The checker reports only the first failing case.** Every repair therefore sees a single problem, which limits both arms equally.
+
+## Fixed after this run
+
+- The harness now:
+  - cancels the worker when it hits its deadline;
+  - flags rows the PC slept through and excludes them from the summary;
+  - keeps the evaluator's full failure text, not the report's clipped tail;
+  - accepts `--first-trial` and `--only`.
+
+## Still not shown
+
+- Fetcher lessons in the loop.
+- Other models.
+- Larger tasks.
+- Roblox.

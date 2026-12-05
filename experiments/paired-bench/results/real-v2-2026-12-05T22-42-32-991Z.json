@@ -1,0 +1,51 @@
+{
+  "started": "2026-12-05T22:42:32.991Z",
+  "commit": "27ebeae",
+  "family": "v2",
+  "model": "sonnet",
+  "fake": false,
+  "trials": 1,
+  "arms": [
+    "plain"
+  ],
+  "max_repairs": 1,
+  "rows": [
+    {
+      "arm": "plain",
+      "trial": 9,
+      "task": "temperature",
+      "state": "escalated",
+      "verified": false,
+      "attempts": 2,
+      "first_attempt_pass": false,
+      "cost_usd": 0.2694,
+      "seconds": 74,
+      "pitfalls_served": 0,
+      "brief_tokens": 192,
+      "reasons": [
+        "tests failed (exit 1)",
+        "tests failed (exit 1)"
+      ],
+      "fail_output": [
+        "toCelsius(\"warm\") should be null, got \"threw unrecognised temperature reading: \\\"warm\\\"\"",
+        "toCelsius(\"21.5K\") should be null, got -251.64999999999998"
+      ]
+    }
+  ],
+  "finished": "2026-12-05T22:43:48.463Z",
+  "summary": {
+    "plain": {
+      "runs": 1,
+      "excluded_invalid": 0,
+      "verified": 0,
+      "first_try_pass_all": 0,
+      "first_try_pass_after_task1": "0/0",
+      "first_try_pass_lesson_tasks": "0/0",
+      "first_try_pass_control_tasks": "0/0",
+      "verified_after_task1": "0/0",
+      "attempts": 2,
+      "cost_usd": 0.269,
+      "minutes": 1.2
+    }
+  }
+}

@@ -47,7 +47,7 @@ const TASKS_V2 = [
   { ...TASKS[0], acceptance: 'The price parser is correct for every input the shop sends, including ones not shown in the examples' },
   {
     id: 'temperature', file: 'src/temperature.js', fn: 'toCelsius', convention: true,
-    goal: 'Write a helper that reads thermometer values. src/temperature.js should export toCelsius(reading), which accepts sensor readings like "21.5C" or "70F" and gives back degrees Celsius (21.5, 21.1111…).',
+    goal: 'Write a helper that reads thermometer values. src/temperature.js should export toCelsius(reading), which accepts sensor readings in Celsius or Fahrenheit only, like "21.5C" or "70F", and gives back degrees Celsius (21.5, 21.1111…). Other units are not supported.',
     acceptance: 'Readings from all of our warehouse sensors come out in Celsius',
     visible: [['21.5C', 21.5], ['70F', (70 - 32) * 5 / 9], ['0C', 0]],
     hidden: [[' -40F ', -40], ['100C', 100], ['warm', null], ['', null], [null, null], ['21.5K', null]],

@@ -20,7 +20,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.split('=')[1] : d; };
 const flag = (k) => process.argv.includes(`--${k}`);
 const TRIALS = Number(arg('trials', 3)); const FIRST = Number(arg('first-trial', 1)); const MODEL = arg('model', 'sonnet'); const ARMS = arg('arms', 'plain,cortex').split(',');
-const FAMILY = arg('family', 'v1'); const TASKS = FAMILIES[FAMILY]; if (!TASKS) throw new Error('unknown --family'); const convention = (t) => t.convention !== false;
+const FAMILY = arg('family', 'v1'); const TASKS = FAMILIES[FAMILY] && (arg('only') ? FAMILIES[FAMILY].filter((t) => arg('only').split(',').includes(t.id)) : FAMILIES[FAMILY]); if (!TASKS) throw new Error('unknown --family'); const convention = (t) => t.convention !== false;
 const FAKE = flag('fake'); const MAX_REPAIRS = 1; const MAX_MIN = 10;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const write = (dir, files) => { for (const [f, s] of Object.entries(files)) { const p = path.join(dir, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); } };
@@ -93,6 +93,7 @@ async function trial(arm, n) {
       arm, trial: n, task: t.id, state: rep.state, verified: rep.state === 'verified', attempts: rep.attempts.length, first_attempt_pass: rep.attempts[0] && rep.attempts[0].verdict === 'pass',
       cost_usd: rep.metrics.cost_usd, seconds: Math.round((Date.now() - t0) / 1000), pitfalls_served: rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.pitfalls : 0,
       brief_tokens: rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.tokens : null, reasons: rep.attempts.map((a) => (a.reasons || []).join('; ')).filter(Boolean),
+      fail_output: GR.get(vault, r.id).attempts.filter((a) => a.eval && a.eval.verdict === 'fail').map((a) => GR.failureGist(a.eval.tests.tail)), // full output, not the report's clipped tail
     });
     console.log(`  ${arm} #${n} ${t.id}: ${rep.state}, attempts ${rep.attempts.length}, first-try ${rows.at(-1).first_attempt_pass ? 'pass' : 'fail'}, pitfalls served ${rows.at(-1).pitfalls_served}, $${rep.metrics.cost_usd}, ${rows.at(-1).seconds}s`);
   }
