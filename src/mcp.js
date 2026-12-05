@@ -679,7 +679,7 @@ function buildTools(store) {
     {
       name: 'goal_start',
       description: 'Give Cortex a goal to carry out and verify: a worker agent does it in an isolated copy (git worktree) of the project; then Cortex itself runs the user-approved test profile (with held-out tests if configured), checks that tests were not edited, and repairs at most max_repairs times (0-2) before asking the user. The result is a candidate branch plus an evidence report; nothing is merged or released. Needs a grant covering the project (or the user\'s approval). Check with goal_status.',
-      inputSchema: { type: 'object', required: ['goal', 'project', 'profile'], properties: { goal: str('What should be achieved, in plain words'), project: str('Project slug or title'), profile: str('Name of an approved test profile (see test_profiles)'), acceptance: { type: 'array', items: { type: 'string' }, description: 'Acceptance criteria, one per item' }, max_repairs: { type: 'number', description: 'Repair rounds after a failed check, 0-2 (default 1)' }, max_minutes: { type: 'number', description: 'Minutes per attempt (default: your grant\'s limit)' }, model: str('Model (optional, must be allowed by your grant)'), idempotency_key: str('Optional: the same key from you within 24 hours returns the same run') } },
+      inputSchema: { type: 'object', required: ['goal', 'project', 'profile'], properties: { goal: str('What should be achieved, in plain words'), project: str('Project slug or title'), profile: str('Name of an approved test profile (see test_profiles)'), acceptance: { type: 'array', items: { type: 'string' }, description: 'Acceptance criteria, one per item' }, assumptions: { type: 'array', items: { type: 'string' }, description: 'Assumptions you made when setting the goal (sensible defaults instead of asking the user); the worker sees them and flags wrong ones' }, budget_usd: { type: 'number', description: 'Optional cost ceiling in dollars: no repair is started that would likely go over it' }, context: { type: 'string', enum: ['cortex', 'plain'], description: 'cortex (default): the worker gets a goal-focused Cortex brief (fitting lessons, known pitfalls, relevant memories). plain: the goal only, for baseline benchmarks' }, max_repairs: { type: 'number', description: 'Repair rounds after a failed check, 0-2 (default 1)' }, max_minutes: { type: 'number', description: 'Minutes per attempt (default: your grant\'s limit)' }, model: str('Model (optional, must be allowed by your grant)'), idempotency_key: str('Optional: the same key from you within 24 hours returns the same run') } },
       run: (a, ctx) => {
         const GR = require('./goalrun');
         const conf = settings.load(store.vault).agents;
@@ -691,7 +691,7 @@ function buildTools(store) {
         let auth;
         try { auth = require('./grants').authorize(store.vault, { agent: ctx.agent, project, computer: 'this computer', model: a.model, tool: 'claude', maxMinutes: a.max_minutes, jobs: busy, requireGrant: conf.requireGrant === true }); }
         catch (e) { store.log({ agent: ctx.agent, action: 'goal.denied', summary: `Goal run refused: ${e.message.slice(0, 200)}`, project }); throw e; }
-        const r = GR.create(store.vault, { goal: a.goal, acceptance: a.acceptance || [], project, profile: a.profile, from: ctx.agent, grant: auth.grant ? auth.grant.id : undefined, needsApproval: auth.grant ? auth.needsApproval : true, maxRepairs: a.max_repairs === undefined ? 1 : a.max_repairs, model: a.model, maxMinutes: auth.maxMinutes || a.max_minutes || conf.maxMinutes, idempotencyKey: a.idempotency_key });
+        const r = GR.create(store.vault, { goal: a.goal, acceptance: a.acceptance || [], assumptions: a.assumptions || [], budgetUsd: a.budget_usd, context: a.context || 'cortex', project, profile: a.profile, from: ctx.agent, grant: auth.grant ? auth.grant.id : undefined, needsApproval: auth.grant ? auth.needsApproval : true, maxRepairs: a.max_repairs === undefined ? 1 : a.max_repairs, model: a.model, maxMinutes: auth.maxMinutes || a.max_minutes || conf.maxMinutes, idempotencyKey: a.idempotency_key });
         store.log({ agent: ctx.agent, action: 'goal.start', summary: `Goal run ${r.id}${r.state === 'awaiting_approval' ? ' (waiting for approval)' : ''}: ${String(r.goal).slice(0, 120)}`, project, ref: r.id });
         return { ...GR.report(r), message: r.state === 'awaiting_approval' ? 'Sent to the user for approval (Cortex → Agents).' : 'Queued. Check with goal_status.' };
       },
@@ -699,9 +699,10 @@ function buildTools(store) {
     {
       name: 'goal_status',
       description: 'Status and evidence of goal runs: state (awaiting_approval, queued, working, evaluating, verified, failed, escalated, cancelled, rejected), each attempt\'s verdict, test result, tamper check and changed files, and metrics (attempts, repairs, minutes, cost, interventions). Without id: your recent runs.',
-      inputSchema: { type: 'object', properties: { id: str('Goal run id (optional)') } },
+      inputSchema: { type: 'object', properties: { id: str('Goal run id (optional)'), lesson_stats: { type: 'boolean', description: 'Instead: does each Fetcher lesson help? Verified-attempt rates with and without it, from the evaluator verdicts' } } },
       run: (a, ctx) => {
         const GR = require('./goalrun');
+        if (a.lesson_stats) return require('./goalcontext').lessonStats(store.vault);
         if (a.id) { const r = GR.get(store.vault, a.id); if (!r) throw new Error('Unknown goal run id'); return GR.report(r); }
         return GR.list(store.vault).filter((r) => r.from === ctx.agent).slice(0, 10).map((r) => { const x = GR.report(r); return { id: x.id, state: x.state, goal: x.goal.slice(0, 160), metrics: x.metrics, branch: x.branch }; });
       },

@@ -293,6 +293,9 @@ Give Cortex a goal to carry out and verify: a worker agent does it in an isolate
 | `project` | string | yes | Project slug or title |
 | `profile` | string | yes | Name of an approved test profile (see test_profiles) |
 | `acceptance` | array of string | no | Acceptance criteria, one per item |
+| `assumptions` | array of string | no | Assumptions you made when setting the goal (sensible defaults instead of asking the user); the worker sees them and flags wrong ones |
+| `budget_usd` | number | no | Optional cost ceiling in dollars: no repair is started that would likely go over it |
+| `context` | `cortex` / `plain` | no | cortex (default): the worker gets a goal-focused Cortex brief (fitting lessons, known pitfalls, relevant memories). plain: the goal only, for baseline benchmarks |
 | `max_repairs` | number | no | Repair rounds after a failed check, 0-2 (default 1) |
 | `max_minutes` | number | no | Minutes per attempt (default: your grant's limit) |
 | `model` | string | no | Model (optional, must be allowed by your grant) |
@@ -305,6 +308,7 @@ Status and evidence of goal runs: state (awaiting_approval, queued, working, eva
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | no | Goal run id (optional) |
+| `lesson_stats` | boolean | no | Instead: does each Fetcher lesson help? Verified-attempt rates with and without it, from the evaluator verdicts |
 
 ## lesson_feedback
 

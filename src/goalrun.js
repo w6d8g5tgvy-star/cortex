@@ -115,6 +115,7 @@ function workerPrompt(r) {
   return [
     `Goal: ${r.goal}`,
     r.acceptance.length ? `Acceptance criteria:\n${r.acceptance.map((x) => '- ' + x).join('\n')}` : '',
+    (r.assumptions || []).length ? `Assumptions made when this goal was set (if one turns out wrong, say so in your final summary):\n${r.assumptions.map((x) => '- ' + x).join('\n')}` : '',
     `You are working in an isolated copy of the project (git branch ${r.branch}). Make the change in this folder only.`,
     `When you finish, Cortex runs this approved check itself: ${r.profile.command.join(' ')}${r.profile.hidden ? ' (plus held-out tests you cannot see)' : ''}. Your own report of success is not used.`,
     guarded.length ? `Do not edit these test files (they are owned by Cortex; edits are reverted and count as a failure): ${guarded.join(', ')}.` : '',
@@ -128,7 +129,9 @@ function workerPrompt(r) {
  * Create a goal run. Authorization (grant scope, quotas) is checked by the caller. `needsApproval` puts it in
  * awaiting_approval until the user approves it.
  */
-function create(vault, { goal, acceptance = [], project, profile, from = 'you', grant, needsApproval = true, maxRepairs = 1, model, tool = 'claude', maxMinutes = 30, idempotencyKey }) {
+function create(vault, { goal, acceptance = [], assumptions = [], project, profile, from = 'you', grant, needsApproval = true, maxRepairs = 1, model, tool = 'claude', maxMinutes = 30, idempotencyKey, budgetUsd, context = 'cortex' }) {
+  if (!require('./goalcontext').MODES.includes(context)) throw new Error(`context must be one of: ${require('./goalcontext').MODES.join(', ')}`);
+  if (budgetUsd !== undefined && budgetUsd !== null && !(Number(budgetUsd) > 0)) throw new Error('budget_usd must be a positive number of dollars');
   goal = String(goal || '').trim().slice(0, 4000); if (!goal) throw new Error('Say what the goal is');
   if (!project) throw new Error('project required');
   const prof = profiles(vault, project).find((p) => p.name === profile);
@@ -141,6 +144,7 @@ function create(vault, { goal, acceptance = [], project, profile, from = 'you', 
   }
   const r = {
     id: 'goal-' + crypto.randomBytes(5).toString('hex'), goal, acceptance: [].concat(acceptance).map((x) => String(x).slice(0, 500)).slice(0, 20), project, profile: prof,
+    assumptions: [].concat(assumptions || []).map((x) => String(x).slice(0, 300)).slice(0, 12), context, budgetUsd: budgetUsd ? Number(budgetUsd) : undefined,
     from, grant, tool, model: model || undefined, maxRepairs, maxMinutes: Math.max(1, Math.min(600, Number(maxMinutes) || 30)), idem: idempotencyKey || undefined,
     state: needsApproval ? 'awaiting_approval' : 'queued', attempts: [], created: new Date().toISOString(), interventions: needsApproval ? 1 : 0,
   };
@@ -203,6 +207,10 @@ function step(store, runner, r, { sessionOf } = {}) {
     log(r, `Attempt ${r.attempts.length}: ${a.eval.verdict}${a.eval.reasons.length ? ' (' + a.eval.reasons.join('; ') + ')' : ''}`);
     if (a.eval.verdict === 'pass') { finish(r, 'verified', `Verified by the evaluator; candidate is on branch ${r.branch} (not merged)`); return save(vault, r); }
     if (r.attempts.length > r.maxRepairs) { finish(r, 'escalated', `Still failing after ${r.attempts.length} attempt(s): needs the user`); r.interventions++; return save(vault, r); }
+    if (r.budgetUsd) { // another attempt is expected to cost about what the earlier ones did on average
+      const spent = r.attempts.reduce((s, x) => s + (x.cost_usd || 0), 0);
+      if (spent + spent / r.attempts.length > r.budgetUsd) { finish(r, 'escalated', `Budget: $${spent.toFixed(2)} spent of $${r.budgetUsd.toFixed(2)}; a repair would likely go over, so it was not started`); r.interventions++; return save(vault, r); }
+    }
     if (!conf.enabled) { finish(r, 'escalated', 'Agent control was turned off'); r.interventions++; return save(vault, r); }
     return launch(store, runner, r, conf);
   }
@@ -211,8 +219,11 @@ function step(store, runner, r, { sessionOf } = {}) {
 
 function launch(store, runner, r, conf) {
   const prompt = workerPrompt(r);
-  const j = runner.launch({ tool: r.tool, model: r.model, prompt, cwd: r.workspace.path, permission: require('./agents').aiPermission(conf.permission), maxMinutes: Math.min(r.maxMinutes, conf.maxMinutes || r.maxMinutes), project: r.project, from: r.from });
-  r.attempts.push({ job: j && j.id, started: new Date().toISOString(), repair: r.attempts.length > 0 });
+  // A goal-focused brief (or the bare prompt in 'plain' mode); what it contained is kept on the attempt for lessonStats.
+  let briefText = prompt; let served;
+  try { const c = require('./goalcontext').compile(store, r, prompt); briefText = c.text; served = c.served; } catch (e) { served = { mode: r.context || 'cortex', error: String(e.message).slice(0, 200), lessons: [], pitfalls: [], notes: [] }; }
+  const j = runner.launch({ tool: r.tool, model: r.model, prompt, briefText, cwd: r.workspace.path, permission: require('./agents').aiPermission(conf.permission), maxMinutes: Math.min(r.maxMinutes, conf.maxMinutes || r.maxMinutes), project: r.project, from: r.from });
+  r.attempts.push({ job: j && j.id, started: new Date().toISOString(), repair: r.attempts.length > 0, context: served });
   r.state = 'working'; log(r, `${r.attempts.length > 1 ? 'Repair attempt' : 'Attempt'} ${r.attempts.length} started (${r.tool}${r.model ? ' ' + r.model : ''})`);
   return save(store.vault, r);
 }
@@ -234,11 +245,11 @@ function report(r) {
   const cost = r.attempts.reduce((s, a) => s + (a.cost_usd || 0), 0);
   const end = r.finished ? Date.parse(r.finished) : Date.now();
   return {
-    id: r.id, state: r.state, terminal: TERMINAL.includes(r.state), goal: r.goal, acceptance: r.acceptance, project: r.project, requested_by: r.from, grant: r.grant,
+    id: r.id, state: r.state, terminal: TERMINAL.includes(r.state), goal: r.goal, acceptance: r.acceptance, assumptions: r.assumptions || [], context_mode: r.context || 'cortex', budget_usd: r.budgetUsd, project: r.project, requested_by: r.from, grant: r.grant,
     test_profile: { name: r.profile.name, command: r.profile.command.join(' '), protected: r.profile.protect, hidden_tests: !!r.profile.hidden },
     branch: r.branch, base: r.base,
     baseline: r.baseline ? { tests_pass: r.baseline.ok, exit: r.baseline.code } : undefined,
-    attempts: r.attempts.map((a, i) => ({ n: i + 1, repair: !!a.repair, job: a.job, agent_status: a.agentStatus, cost_usd: a.cost_usd, verdict: a.eval ? a.eval.verdict : undefined, reasons: a.eval ? a.eval.reasons : undefined, tests: a.eval ? { pass: a.eval.tests.ok, exit: a.eval.tests.code, ms: a.eval.tests.ms, hidden: !!a.eval.tests.hidden, output_tail: a.eval.tests.tail.slice(-800) } : undefined, tamper: a.eval ? a.eval.tamper : undefined, changed: a.eval ? a.eval.diff : undefined })),
+    attempts: r.attempts.map((a, i) => ({ n: i + 1, repair: !!a.repair, job: a.job, agent_status: a.agentStatus, cost_usd: a.cost_usd, verdict: a.eval ? a.eval.verdict : undefined, context: a.context ? { mode: a.context.mode, tokens: a.context.tokens, lessons: a.context.lessons, pitfalls: (a.context.pitfalls || []).length, notes: (a.context.notes || []).length } : undefined, reasons: a.eval ? a.eval.reasons : undefined, tests: a.eval ? { pass: a.eval.tests.ok, exit: a.eval.tests.code, ms: a.eval.tests.ms, hidden: !!a.eval.tests.hidden, output_tail: a.eval.tests.tail.slice(-800) } : undefined, tamper: a.eval ? a.eval.tamper : undefined, changed: a.eval ? a.eval.diff : undefined })),
     metrics: { attempts: r.attempts.length, repairs: Math.max(0, r.attempts.length - 1), minutes: Math.round((end - Date.parse(r.created)) / 6000) / 10, cost_usd: Math.round(cost * 10000) / 10000, interventions: r.interventions, verified: r.state === 'verified' },
     evidence_kind: 'objective: the evaluator ran the approved test command itself in the worker\'s worktree; the worker\'s own claims are not used',
     log: (r.log || []).slice(-15),

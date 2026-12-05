@@ -336,7 +336,11 @@ async function runHook(input, vault) {
   }
 
   if (ev === 'SessionStart') {
-    const ctx = sessionContext(vault, input.cwd, input.source);
+    // Agents Cortex launched (CORTEX_RUN_ID) already got their brief on stdin: sending it again here doubled the
+    // context (up to ~9,500 characters) on every launched run, and would leak Cortex memory into 'plain' benchmark runs.
+    const ctx = launched
+      ? { project: (existing && existing.project) || require('./journal').projectForFolder(vault, input.cwd), text: '[Cortex] This run was started by Cortex; its brief is already in your instructions. Use memory_search for anything else.' }
+      : sessionContext(vault, input.cwd, input.source);
     sessions.upsert(vault, id, { ...base, project: ctx.project, ...(model ? { model } : {}), ...(existing ? {} : { title: `Claude Code in ${where}`, status: 'waiting', step: 'Session started' }) }, { kind: 'status', text: `Session ${input.source || 'started'}${ctx.project ? ` · project ${ctx.project}` : ''} · Cortex brief loaded` });
     const cmds = commandsText(vault, id);
     return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: (cmds ? cmds + '\n\n' : '') + ctx.text } };
