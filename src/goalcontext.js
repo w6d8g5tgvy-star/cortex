@@ -38,14 +38,18 @@ function compile(store, r, task, { budgetTokens = DEFAULT_BUDGET } = {}) {
     if (picks.length) { L.push('### Lessons that fit this goal (vetted by Fetcher)', '', ...ls.briefLines(picks), ''); served.lessons = [...new Set(picks.map((p) => p.lesson))]; }
   } catch { /* optional */ }
   try {
-    const fl = require('./intel').failures.lookup(store.vault, want, { project: r.project, max: 4 });
-    if (fl.length) {
-      L.push('### Known pitfalls for this kind of work (from Cortex\'s failure database)', '');
-      // The cause (what the evaluator saw) is the useful part, so it gets the room; an evaluator-verified repair is just noted.
-      for (const f of fl) L.push(`- ${f.type}${f.count > 1 ? ` (seen ${f.count}×)` : ''} on earlier work "${clip(f.task, 80)}": ${f.cause ? clip(f.cause, 260) : 'no detail'}${f.fix ? (f.source === 'goal-evaluator' ? ' → solved by a verified repair' : ` → fix that worked: ${clip(f.fix, 160)}`) : ''}${f.prevention ? ` → prevent: ${clip(f.prevention, 120)}` : ''}`);
-      L.push('');
-      served.pitfalls = fl.map((f) => f.id).filter(Boolean);
-    }
+    const I = require('./intel');
+    // 1) This project's evaluator findings, whatever the wording: what the project's own checks rejected before is how
+    //    its unwritten conventions show up ("invalid input returns null"), and goals in the same project rarely share
+    //    words. Most recent first, at most 3. (Word overlap used to find these only by the luck of score bonuses.)
+    const own = I.failures.all(store.vault).filter((f) => f.project === r.project && f.source === 'goal-evaluator')
+      .sort((a, b) => String(b.last || b.first || '').localeCompare(String(a.last || a.first || ''))).slice(0, 3);
+    // 2) Similar work anywhere, by word overlap (other projects, agents' own reports, journals).
+    const similar = I.failures.lookup(store.vault, want, { project: r.project, max: 4 }).filter((f) => !own.some((o) => o.id === f.id)).slice(0, 4 - Math.min(own.length, 2));
+    const line = (f) => `- ${f.type}${f.count > 1 ? ` (seen ${f.count}×)` : ''} on earlier work "${clip(f.task, 80)}": ${f.cause ? clip(f.cause, 260) : 'no detail'}${f.fix ? (f.source === 'goal-evaluator' ? ' → solved by a verified repair' : ` → fix that worked: ${clip(f.fix, 160)}`) : ''}${f.prevention ? ` → prevent: ${clip(f.prevention, 120)}` : ''}`;
+    if (own.length) L.push('### Learned in this project (what its independent checks rejected before; apply where it fits)', '', ...own.map(line), '');
+    if (similar.length) L.push('### Known pitfalls for similar work (from Cortex\'s failure database)', '', ...similar.map(line), '');
+    served.pitfalls = [...own, ...similar].map((f) => f.id).filter(Boolean);
   } catch { /* optional */ }
   try {
     const lessonIds = new Set(served.lessons);

@@ -14,12 +14,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { TASKS, repoFiles, hiddenFiles } = require('./tasks');
+const { FAMILIES, repoFiles, hiddenFiles } = require('./tasks');
 
 const ROOT = path.join(__dirname, '..', '..');
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.split('=')[1] : d; };
 const flag = (k) => process.argv.includes(`--${k}`);
 const TRIALS = Number(arg('trials', 3)); const MODEL = arg('model', 'sonnet'); const ARMS = arg('arms', 'plain,cortex').split(',');
+const FAMILY = arg('family', 'v1'); const TASKS = FAMILIES[FAMILY]; if (!TASKS) throw new Error('unknown --family'); const convention = (t) => t.convention !== false;
 const FAKE = flag('fake'); const MAX_REPAIRS = 1; const MAX_MIN = 10;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const write = (dir, files) => { for (const [f, s] of Object.entries(files)) { const p = path.join(dir, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); } };
@@ -29,7 +30,7 @@ for (const k of Object.keys(process.env)) if (/^CORTEX_/.test(k)) delete process
 process.env.CORTEX_QUIET = '1';
 
 function selfcheck() {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-self-')); write(d, repoFiles());
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-self-')); write(d, repoFiles(TASKS));
   const run = (t) => spawnSync(process.execPath, ['run-tests.js', t.id], { cwd: d, encoding: 'utf8' }).status;
   const res = [];
   for (const t of TASKS) {
@@ -40,7 +41,7 @@ function selfcheck() {
     write(d, { [t.file]: `module.exports = (x) => { const r = (${t.reference.replace(/^module\.exports = /, '').replace(/;\s*$/, '')})(x); if (r === null) throw new Error('bad input'); return r; };\n` }); const naive = run(t);
     fs.rmSync(path.join(d, 'cortex-hidden-tests'), { recursive: true });
     const naiveVisible = run(t);
-    res.push({ task: t.id, starter_fails: starter !== 0 && starterHidden !== 0, reference_passes_all: ref === 0, naive_passes_visible: naiveVisible === 0, naive_fails_hidden: naive !== 0 });
+    res.push({ task: t.id, convention: convention(t), starter_fails: starter !== 0 && starterHidden !== 0, reference_passes_all: ref === 0, naive_passes_visible: naiveVisible === 0, naive_fails_hidden: convention(t) ? naive !== 0 : true });
   }
   fs.rmSync(d, { recursive: true, force: true });
   return res;
@@ -63,7 +64,7 @@ function fakeRunner(arm) { // deterministic stand-in for a worker: naive unless 
 async function trial(arm, n) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), `pb-${arm}-${n}-`));
   const vault = path.join(work, 'vault'); const repo = path.join(work, 'shop-import');
-  write(repo, repoFiles()); git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'starter');
+  write(repo, repoFiles(TASKS)); git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'starter');
   for (const t of TASKS) write(path.join(work, 'hidden', t.id), hiddenFiles(t));
   const emptyMcp = path.join(work, 'no-mcp.json'); fs.writeFileSync(emptyMcp, JSON.stringify({ mcpServers: {} }));
   process.env.CORTEX_AGENT_MCP_CONFIG = emptyMcp;
@@ -80,7 +81,7 @@ async function trial(arm, n) {
   const rows = [];
   for (const t of TASKS) {
     const t0 = Date.now();
-    let r = GR.create(vault, { goal: t.goal, acceptance: [`node run-tests.js ${t.id} passes, including held-out tests`], project: 'shop-import', profile: t.id, needsApproval: false, maxRepairs: MAX_REPAIRS, model: MODEL, maxMinutes: MAX_MIN, context: arm });
+    let r = GR.create(vault, { goal: t.goal, acceptance: [t.acceptance || `node run-tests.js ${t.id} passes, including held-out tests`], project: 'shop-import', profile: t.id, needsApproval: false, maxRepairs: MAX_REPAIRS, model: MODEL, maxMinutes: MAX_MIN, context: arm });
     const deadline = Date.now() + (MAX_MIN * (1 + MAX_REPAIRS) + 5) * 60000;
     while (!GR.TERMINAL.includes(r.state) && Date.now() < deadline) { r = GR.step(store, runner, GR.get(vault, r.id), { sessionOf }); if (!GR.TERMINAL.includes(r.state)) await sleep(FAKE ? 0 : 5000); }
     const rep = GR.report(GR.get(vault, r.id));
@@ -115,12 +116,12 @@ function summary(rows) {
   if (!sc.every((x) => x.starter_fails && x.reference_passes_all && x.naive_passes_visible && x.naive_fails_hidden)) { console.error('Fixture self-check failed'); process.exit(1); }
   if (flag('selfcheck')) return;
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  const out = { started: new Date().toISOString(), commit, model: MODEL, fake: FAKE, trials: TRIALS, arms: ARMS, max_repairs: MAX_REPAIRS, rows: [] };
-  console.log(`Paired benchmark: ${ARMS.join(' vs ')}, ${TRIALS} trial(s), model ${MODEL}${FAKE ? ' (FAKE worker: plumbing check only)' : ''}`);
+  const out = { started: new Date().toISOString(), commit, family: FAMILY, model: MODEL, fake: FAKE, trials: TRIALS, arms: ARMS, max_repairs: MAX_REPAIRS, rows: [] };
+  console.log(`Paired benchmark (${FAMILY}): ${ARMS.join(' vs ')}, ${TRIALS} trial(s), model ${MODEL}${FAKE ? ' (FAKE worker: plumbing check only)' : ''}`);
   for (let n = 1; n <= TRIALS; n++) for (const arm of ARMS) out.rows.push(...await trial(arm, n)); // interleaved arms
   out.finished = new Date().toISOString(); out.summary = summary(out.rows);
   console.log('\nSummary:', JSON.stringify(out.summary, null, 2));
   const dir = path.join(__dirname, 'results'); fs.mkdirSync(dir, { recursive: true });
-  const f = path.join(dir, `${FAKE ? 'fake' : 'real'}-${out.started.replace(/[:.]/g, '-')}.json`); fs.writeFileSync(f, JSON.stringify(out, null, 2));
+  const f = path.join(dir, `${FAKE ? 'fake' : 'real'}-${FAMILY}-${out.started.replace(/[:.]/g, '-')}.json`); fs.writeFileSync(f, JSON.stringify(out, null, 2));
   console.log('Saved', path.relative(ROOT, f));
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => setTimeout(() => process.exit(process.exitCode || 0), 300));

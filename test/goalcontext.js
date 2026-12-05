@@ -113,6 +113,14 @@ const drive = (runner, id, sessionOf, max = 10) => { for (let i = 0; i < max; i+
   assert.ok(next.served.pitfalls.includes(lr.learned) && /solved by a verified repair/.test(next.text), 'the next similar goal is warned');
   ok('a failed-then-repaired goal run records the evaluator\'s finding (clean, once) and the next similar goal is warned about it');
 
+  // this project's evaluator findings reach its goals whatever the wording; another project's do not
+  const unrelated = GC.compile(store, { ...goal, goal: 'Draw the lobby banner artwork', acceptance: ['Looks right on phones'] }, task);
+  assert.ok(unrelated.served.pitfalls.includes(lr.learned) && /Learned in this project/.test(unrelated.text), 'project lesson served despite no shared words');
+  store.create('project', { title: 'Other' });
+  const elsewhere = GC.compile(store, { project: 'other', goal: 'Draw the lobby banner artwork', acceptance: ['Looks right on phones'], context: 'cortex' }, task);
+  assert.ok(!elsewhere.served.pitfalls.includes(lr.learned), 'another project does not get it');
+  ok('a project\'s evaluator lessons reach its goals regardless of wording, and stay inside that project');
+
   // SessionStart: an agent Cortex launched already has its brief → no second copy; an interactive session still gets it
   const hooks = require('../src/claude-hooks');
   const prev = process.env.CORTEX_RUN_ID;
