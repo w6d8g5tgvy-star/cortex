@@ -126,7 +126,7 @@ function open(repoDir, opts = {}) {
   if (!fs.existsSync(repoDir)) throw new Error(`no such folder: ${repoDir}`);
   return locked(repoDir, () => openLocked(repoDir, opts));
 }
-function openLocked(repoDir, { taskId, agent, session, files = [], leaseMs = DEFAULT_LEASE_MS } = {}) {
+function openLocked(repoDir, { taskId, agent, session, files = [], leaseMs = DEFAULT_LEASE_MS, fromRef } = {}) {
   const scope = [].concat(files).map(norm);
   const data = load(repoDir);
   const now = clock();
@@ -147,7 +147,9 @@ function openLocked(repoDir, { taskId, agent, session, files = [], leaseMs = DEF
   const entry = { id: crypto.randomBytes(6).toString('hex'), mode: 'git', repoDir, branch, path: wsPath, taskId: String(taskId), agent: agent || null, session: sess, files: scope, created: new Date(now).toISOString(), leaseExpires: now + leaseMs };
   fs.mkdirSync(path.dirname(wsPath), { recursive: true });
   if (isGitRoot(repoDir)) {
-    entry.base = git(repoDir, ['rev-parse', 'HEAD']).out.trim();
+    // fromRef: start from another branch (a goal plan's step builds on the previous step's verified branch)
+    if (fromRef && !/^[\w./-]{1,200}$/.test(fromRef)) throw new Error('bad fromRef');
+    entry.base = git(repoDir, ['rev-parse', '--verify', (fromRef || 'HEAD') + '^{commit}']).out.trim();
     entry.target = currentBranch(repoDir);
     const exists = git(repoDir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0;
     git(repoDir, exists ? ['worktree', 'add', wsPath, branch] : ['worktree', 'add', '-b', branch, wsPath, entry.base]);

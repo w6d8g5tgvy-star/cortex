@@ -129,7 +129,7 @@ function workerPrompt(r) {
  * Create a goal run. Authorization (grant scope, quotas) is checked by the caller. `needsApproval` puts it in
  * awaiting_approval until the user approves it.
  */
-function create(vault, { goal, acceptance = [], assumptions = [], project, profile, from = 'you', grant, needsApproval = true, maxRepairs = 1, model, tool = 'claude', maxMinutes = 30, idempotencyKey, budgetUsd, context = 'cortex' }) {
+function create(vault, { goal, acceptance = [], assumptions = [], project, profile, from = 'you', grant, needsApproval = true, maxRepairs = 1, model, tool = 'claude', maxMinutes = 30, idempotencyKey, budgetUsd, context = 'cortex', fromBranch, plan }) {
   if (!require('./goalcontext').MODES.includes(context)) throw new Error(`context must be one of: ${require('./goalcontext').MODES.join(', ')}`);
   if (budgetUsd !== undefined && budgetUsd !== null && !(Number(budgetUsd) > 0)) throw new Error('budget_usd must be a positive number of dollars');
   goal = String(goal || '').trim().slice(0, 4000); if (!goal) throw new Error('Say what the goal is');
@@ -144,7 +144,7 @@ function create(vault, { goal, acceptance = [], assumptions = [], project, profi
   }
   const r = {
     id: 'goal-' + crypto.randomBytes(5).toString('hex'), goal, acceptance: [].concat(acceptance).map((x) => String(x).slice(0, 500)).slice(0, 20), project, profile: prof,
-    assumptions: [].concat(assumptions || []).map((x) => String(x).slice(0, 300)).slice(0, 12), context, budgetUsd: budgetUsd ? Number(budgetUsd) : undefined,
+    assumptions: [].concat(assumptions || []).map((x) => String(x).slice(0, 300)).slice(0, 12), context, budgetUsd: budgetUsd ? Number(budgetUsd) : undefined, fromBranch: fromBranch || undefined, plan: plan || undefined,
     from, grant, tool, model: model || undefined, maxRepairs, maxMinutes: Math.max(1, Math.min(600, Number(maxMinutes) || 30)), idem: idempotencyKey || undefined,
     state: needsApproval ? 'awaiting_approval' : 'queued', attempts: [], created: new Date().toISOString(), interventions: needsApproval ? 1 : 0,
   };
@@ -185,7 +185,8 @@ function step(store, runner, r, { sessionOf } = {}) {
     if (!folder || !fs.existsSync(folder)) { finish(r, 'failed', `Project ${r.project} has no linked folder`); return save(vault, r); }
     if (!require('./agents').folderAllowed(folder, conf.folders)) { finish(r, 'failed', 'The project folder is not one of the allowed folders (Settings → Agent control)'); return save(vault, r); }
     if (git(folder, ['rev-parse', '--git-dir']).code !== 0) { finish(r, 'failed', 'Goal runs need the project to be a git repository'); return save(vault, r); }
-    const w = ws.open(folder, { taskId: r.id, agent: r.from, session: 'goal' });
+    if (r.fromBranch && git(folder, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + r.fromBranch]).code !== 0) { finish(r, 'failed', `The branch to build on (${r.fromBranch}) does not exist any more`); return save(vault, r); }
+    const w = ws.open(folder, { taskId: r.id, agent: r.from, session: 'goal', fromRef: r.fromBranch });
     r.workspace = { repoDir: folder, id: w.id, path: w.path }; r.branch = w.branch; r.base = w.base; r.started = new Date().toISOString();
     r.baseline = runWithHidden(w.path, r.profile); // what the tests say before any work (expected to fail for real work)
     log(r, `Baseline: tests ${r.baseline.ok ? 'already pass' : 'fail'} (exit ${r.baseline.code})`);
@@ -270,7 +271,7 @@ function pass(store, runner, opts) { const out = []; for (const r of list(store.
 let loop = null;
 function startLoop(store, runner, { intervalMs = 10000 } = {}) {
   if (loop) return loop;
-  const t = setInterval(() => { try { pass(store, runner); } catch { /* next pass */ } }, intervalMs); t.unref();
+  const t = setInterval(() => { try { pass(store, runner); } catch { /* next pass */ } try { require('./goalplan').pass(store); } catch { /* next pass */ } }, intervalMs); t.unref();
   loop = { stop() { clearInterval(t); loop = null; } };
   return loop;
 }

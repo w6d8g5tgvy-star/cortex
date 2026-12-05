@@ -703,6 +703,37 @@ function buildTools(store) {
       run: (a, ctx) => require('./readiness').check(store, { goal: a.goal, project: a.project, agent: ctx.agent }),
     },
     {
+      name: 'goal_plan_start',
+      description: 'Carry out a multi-step goal (for example "build a game") as ordered steps. Each step is a goal run that starts from the previous step\'s verified branch, so the last branch holds the whole build; Cortex verifies every step independently with the approved test profile and stops the plan (asking the user) if a step cannot be verified. The user approves the whole plan once, or it runs inside your grant; your grant\'s limits are checked again at every step. Nothing is merged or published. Check with goal_plan_status. Use goal_readiness first.',
+      inputSchema: { type: 'object', required: ['project', 'steps'], properties: { title: str('Short name for the plan'), project: str('Project slug or title'), steps: { type: 'array', description: 'Ordered steps (at most 12). Each builds on the one before.', items: { type: 'object', required: ['goal', 'profile'], properties: { goal: str('What this step should achieve'), profile: str('Approved test profile that checks this step'), acceptance: { type: 'array', items: { type: 'string' } }, assumptions: { type: 'array', items: { type: 'string' } } } } }, max_repairs: { type: 'number', description: 'Repair rounds per step, 0-2 (default 1)' }, budget_usd: { type: 'number', description: 'Cost ceiling for the whole plan' }, model: str('Worker model (must be allowed by your grant)'), context: { type: 'string', enum: ['cortex', 'plain'], description: 'cortex (default) or plain (baseline runs)' } } },
+      run: (a, ctx) => {
+        const GP = require('./goalplan'); const GR = require('./goalrun');
+        const conf = settings.load(store.vault).agents;
+        if (!conf.enabled) throw new Error('Starting agents is turned off on the main computer (Settings → Agent control).');
+        if (require('./pause').get(store.vault)) throw new Error('Cortex work is paused by the user. Nothing can be started until they resume it.');
+        const project = (() => { try { return store.resolveProject(a.project); } catch (e) { const ag = require('./grants').forAgent(store.vault, ctx.agent).active; if (ag) throw new Error(`Project "${a.project}" is outside your grant (allowed: ${ag.projects.join(', ')}).`); throw e; } })();
+        const busy = [...require('./jobs').list(store.vault, { limit: 500 }), ...GR.list(store.vault).map((r) => ({ from: r.from, created: r.created, status: GR.TERMINAL.includes(r.state) ? 'done' : 'running' }))];
+        let auth;
+        try { auth = require('./grants').authorize(store.vault, { agent: ctx.agent, project, computer: 'this computer', model: a.model, tool: 'claude', jobs: busy, requireGrant: conf.requireGrant === true }); }
+        catch (e) { store.log({ agent: ctx.agent, action: 'goalplan.denied', summary: `Goal plan refused: ${e.message.slice(0, 200)}`, project }); throw e; }
+        const p = GP.create(store.vault, { title: a.title, project, steps: a.steps, from: ctx.agent, grant: auth.grant ? auth.grant.id : undefined, needsApproval: auth.grant ? auth.needsApproval : true, model: a.model, maxRepairs: a.max_repairs === undefined ? 1 : a.max_repairs, maxMinutes: auth.maxMinutes || conf.maxMinutes || 30, budgetUsd: a.budget_usd, context: a.context || 'cortex' });
+        store.log({ agent: ctx.agent, action: 'goalplan.start', summary: `Goal plan ${p.id} (${p.steps.length} steps)${p.state === 'awaiting_approval' ? ', waiting for approval' : ''}: ${p.title.slice(0, 120)}`, project, ref: p.id });
+        return { ...GP.report(store.vault, p), message: p.state === 'awaiting_approval' ? 'Sent to the user for one approval of all steps (Cortex → Agents).' : 'Running. Check with goal_plan_status.' };
+      },
+    },
+    {
+      name: 'goal_plan_status',
+      description: 'Status of goal plans: each step\'s state, verified branch, first-try pass, attempts, repairs, cost and minutes, plus totals (the training signal for repeated runs). Without id: your recent plans.',
+      inputSchema: { type: 'object', properties: { id: str('Plan id (optional)') } },
+      run: (a, ctx) => { const GP = require('./goalplan'); if (a.id) { const p = GP.get(store.vault, a.id); if (!p) throw new Error('Unknown plan id'); return GP.report(store.vault, p); } return GP.list(store.vault).filter((p) => p.from === ctx.agent).slice(0, 10).map((p) => { const r = GP.report(store.vault, p); return { id: r.id, title: r.title, state: r.state, metrics: r.metrics, branch: r.branch }; }); },
+    },
+    {
+      name: 'goal_plan_cancel',
+      description: 'Cancel one of your goal plans: the running step is stopped and no further step starts.',
+      inputSchema: { type: 'object', required: ['id'], properties: { id: str('Plan id'), reason: str('Why (optional)') } },
+      run: (a, ctx) => { const GP = require('./goalplan'); const p = GP.get(store.vault, a.id); if (!p) throw new Error('Unknown plan id'); if (p.from !== ctx.agent) throw new Error('You can only cancel plans you started. To stop everything, use pause_work.'); const c = GP.cancel(store.vault, a.id, { by: ctx.agent }); store.log({ agent: ctx.agent, action: 'goalplan.cancel', summary: `Cancelled goal plan ${a.id}${a.reason ? ': ' + String(a.reason).slice(0, 160) : ''}`, project: p.project, ref: a.id }); return GP.report(store.vault, c); },
+    },
+    {
       name: 'goal_status',
       description: 'Status and evidence of goal runs: state (awaiting_approval, queued, working, evaluating, verified, failed, escalated, cancelled, rejected), each attempt\'s verdict, test result, tamper check and changed files, and metrics (attempts, repairs, minutes, cost, interventions). Without id: your recent runs.',
       inputSchema: { type: 'object', properties: { id: str('Goal run id (optional)'), lesson_stats: { type: 'boolean', description: 'Instead: does each Fetcher lesson help? Verified-attempt rates with and without it, from the evaluator verdicts' } } },
