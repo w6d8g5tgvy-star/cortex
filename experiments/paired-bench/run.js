@@ -19,7 +19,7 @@ const { FAMILIES, repoFiles, hiddenFiles } = require('./tasks');
 const ROOT = path.join(__dirname, '..', '..');
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.split('=')[1] : d; };
 const flag = (k) => process.argv.includes(`--${k}`);
-const TRIALS = Number(arg('trials', 3)); const MODEL = arg('model', 'sonnet'); const ARMS = arg('arms', 'plain,cortex').split(',');
+const TRIALS = Number(arg('trials', 3)); const FIRST = Number(arg('first-trial', 1)); const MODEL = arg('model', 'sonnet'); const ARMS = arg('arms', 'plain,cortex').split(',');
 const FAMILY = arg('family', 'v1'); const TASKS = FAMILIES[FAMILY]; if (!TASKS) throw new Error('unknown --family'); const convention = (t) => t.convention !== false;
 const FAKE = flag('fake'); const MAX_REPAIRS = 1; const MAX_MIN = 10;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,9 +83,13 @@ async function trial(arm, n) {
     const t0 = Date.now();
     let r = GR.create(vault, { goal: t.goal, acceptance: [t.acceptance || `node run-tests.js ${t.id} passes, including held-out tests`], project: 'shop-import', profile: t.id, needsApproval: false, maxRepairs: MAX_REPAIRS, model: MODEL, maxMinutes: MAX_MIN, context: arm });
     const deadline = Date.now() + (MAX_MIN * (1 + MAX_REPAIRS) + 5) * 60000;
-    while (!GR.TERMINAL.includes(r.state) && Date.now() < deadline) { r = GR.step(store, runner, GR.get(vault, r.id), { sessionOf }); if (!GR.TERMINAL.includes(r.state)) await sleep(FAKE ? 0 : 5000); }
+    // The loop ticks every 5 s; a much longer gap means the computer was asleep (wall-clock limits keep counting).
+    let slept = 0; let tick = Date.now();
+    while (!GR.TERMINAL.includes(r.state) && Date.now() < deadline) { r = GR.step(store, runner, GR.get(vault, r.id), { sessionOf }); if (!GR.TERMINAL.includes(r.state)) await sleep(FAKE ? 0 : 5000); const gap = Date.now() - tick; if (gap > 120000) slept += gap; tick = Date.now(); }
+    if (!GR.TERMINAL.includes(r.state)) GR.cancel(vault, r.id, { runner, by: 'benchmark deadline' }); // never leave a worker running
     const rep = GR.report(GR.get(vault, r.id));
     rows.push({
+      invalid: slept ? `computer slept ~${Math.round(slept / 60000)} min during this task` : (rep.state === 'cancelled' ? 'hit the benchmark deadline' : undefined),
       arm, trial: n, task: t.id, state: rep.state, verified: rep.state === 'verified', attempts: rep.attempts.length, first_attempt_pass: rep.attempts[0] && rep.attempts[0].verdict === 'pass',
       cost_usd: rep.metrics.cost_usd, seconds: Math.round((Date.now() - t0) / 1000), pitfalls_served: rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.pitfalls : 0,
       brief_tokens: rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.tokens : null, reasons: rep.attempts.map((a) => (a.reasons || []).join('; ')).filter(Boolean),
@@ -100,11 +104,14 @@ async function trial(arm, n) {
 function summary(rows) {
   const by = {};
   for (const arm of ARMS) {
-    const xs = rows.filter((r) => r.arm === arm); const later = xs.filter((r) => r.task !== TASKS[0].id);
+    const xs = rows.filter((r) => r.arm === arm && !r.invalid); const later = xs.filter((r) => r.task !== TASKS[0].id);
     const sum = (f) => Math.round(xs.reduce((s, r) => s + f(r), 0) * 1000) / 1000;
     by[arm] = {
-      runs: xs.length, verified: xs.filter((r) => r.verified).length, first_try_pass_all: xs.filter((r) => r.first_attempt_pass).length,
-      first_try_pass_after_task1: `${later.filter((r) => r.first_attempt_pass).length}/${later.length}`, attempts: sum((r) => r.attempts), cost_usd: sum((r) => r.cost_usd), minutes: Math.round(sum((r) => r.seconds) / 6) / 10,
+      runs: xs.length, excluded_invalid: rows.filter((r) => r.arm === arm && r.invalid).length, verified: xs.filter((r) => r.verified).length, first_try_pass_all: xs.filter((r) => r.first_attempt_pass).length,
+      first_try_pass_after_task1: `${later.filter((r) => r.first_attempt_pass).length}/${later.length}`,
+      first_try_pass_lesson_tasks: (() => { const c = later.filter((r) => convention(TASKS.find((t) => t.id === r.task))); return `${c.filter((r) => r.first_attempt_pass).length}/${c.length}`; })(),
+      first_try_pass_control_tasks: (() => { const c = xs.filter((r) => !convention(TASKS.find((t) => t.id === r.task))); return `${c.filter((r) => r.first_attempt_pass).length}/${c.length}`; })(),
+      verified_after_task1: `${later.filter((r) => r.verified).length}/${later.length}`, attempts: sum((r) => r.attempts), cost_usd: sum((r) => r.cost_usd), minutes: Math.round(sum((r) => r.seconds) / 6) / 10,
     };
   }
   return by;
@@ -118,7 +125,7 @@ function summary(rows) {
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   const out = { started: new Date().toISOString(), commit, family: FAMILY, model: MODEL, fake: FAKE, trials: TRIALS, arms: ARMS, max_repairs: MAX_REPAIRS, rows: [] };
   console.log(`Paired benchmark (${FAMILY}): ${ARMS.join(' vs ')}, ${TRIALS} trial(s), model ${MODEL}${FAKE ? ' (FAKE worker: plumbing check only)' : ''}`);
-  for (let n = 1; n <= TRIALS; n++) for (const arm of ARMS) out.rows.push(...await trial(arm, n)); // interleaved arms
+  for (let n = FIRST; n < FIRST + TRIALS; n++) for (const arm of ARMS) out.rows.push(...await trial(arm, n)); // interleaved arms
   out.finished = new Date().toISOString(); out.summary = summary(out.rows);
   console.log('\nSummary:', JSON.stringify(out.summary, null, 2));
   const dir = path.join(__dirname, 'results'); fs.mkdirSync(dir, { recursive: true });
