@@ -697,6 +697,12 @@ function buildTools(store) {
       },
     },
     {
+      name: 'goal_readiness',
+      description: 'Before goal_start: what this goal needs and what is missing, as one short setup list for the user. Checks Cortex prerequisites (agent control, project folder allowed and a git repository, an approved test profile, your grant) and the tools the goal domain needs (for example a Roblox game: a Luau runtime to test, Rojo to build, Roblox Studio only for a real playtest). Read-only: installs nothing, signs in to nothing. Say plainly what cannot be verified (e.g. "not playtested") instead of calling it done.',
+      inputSchema: { type: 'object', required: ['goal'], properties: { goal: str('The goal in plain words'), project: str('Project slug or title (optional)') } },
+      run: (a, ctx) => require('./readiness').check(store, { goal: a.goal, project: a.project, agent: ctx.agent }),
+    },
+    {
       name: 'goal_status',
       description: 'Status and evidence of goal runs: state (awaiting_approval, queued, working, evaluating, verified, failed, escalated, cancelled, rejected), each attempt\'s verdict, test result, tamper check and changed files, and metrics (attempts, repairs, minutes, cost, interventions). Without id: your recent runs.',
       inputSchema: { type: 'object', properties: { id: str('Goal run id (optional)'), lesson_stats: { type: 'boolean', description: 'Instead: does each Fetcher lesson help? Verified-attempt rates with and without it, from the evaluator verdicts' } } },
