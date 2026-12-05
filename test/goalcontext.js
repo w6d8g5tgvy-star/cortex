@@ -99,6 +99,20 @@ const drive = (runner, id, sessionOf, max = 10) => { for (let i = 0; i < max; i+
   assert.ok(schema.assumptions && schema.budget_usd && schema.context);
   ok('lesson stats come from the evaluator\'s verdicts (served, verified, with vs without), by mode; exposed to connector agents');
 
+  // learning: what the evaluator saw on a failed attempt becomes a known pitfall for the next similar goal
+  assert.strictEqual(GR.get(vault, r.id).learned, undefined, 'a run verified on its first attempt teaches nothing');
+  const gist = GR.failureGist('ok test\\a.test.js\nnode:internal/assert/utils:146\n  throw error;\n  ^\n\nAssertionError [ERR_ASSERTION]: parsePrice("abc") should be null, got "threw bad input"\n    at check (C:\\Users\\x\\a.test.js:6:12)\n{\n  generatedMessage: false,\n  code: \'ERR_ASSERTION\',\n  actual: false,\n}\n\nNode.js v26.13.1');
+  assert.strictEqual(gist, 'parsePrice("abc") should be null, got "threw bad input"');
+  let lr = GR.create(vault, { ...goal, goal: 'Implement the coin score multiplier for the multiplayer game', profile: 'check', needsApproval: false, maxRepairs: 1 });
+  lr = drive(fakeRunner(['bad', 'good']), lr.id, () => ({ status: 'done', cost_usd: 0.01 }));
+  assert.strictEqual(lr.state, 'verified'); assert.ok(lr.learned, 'a failed-then-repaired run records what failed');
+  const rec = require('../src/intel').failures.all(vault).find((f) => f.id === lr.learned);
+  assert.ok(rec.source === 'goal-evaluator' && /todo/.test(rec.cause) && rec.fix && !/node:internal|C:\\/.test(rec.cause), JSON.stringify(rec));
+  GR.learn(vault, lr); assert.strictEqual(require('../src/intel').failures.all(vault).filter((f) => f.id === lr.learned).length, 1, 'recorded once');
+  const next = GC.compile(store, { ...goal, goal: 'Implement the coin score bonus for the multiplayer game' }, task);
+  assert.ok(next.served.pitfalls.includes(lr.learned) && /solved by a verified repair/.test(next.text), 'the next similar goal is warned');
+  ok('a failed-then-repaired goal run records the evaluator\'s finding (clean, once) and the next similar goal is warned about it');
+
   // SessionStart: an agent Cortex launched already has its brief → no second copy; an interactive session still gets it
   const hooks = require('../src/claude-hooks');
   const prev = process.env.CORTEX_RUN_ID;

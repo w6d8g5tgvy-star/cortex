@@ -205,8 +205,8 @@ function step(store, runner, r, { sessionOf } = {}) {
     const a = r.attempts[r.attempts.length - 1];
     a.eval = evaluate(r, r.workspace);
     log(r, `Attempt ${r.attempts.length}: ${a.eval.verdict}${a.eval.reasons.length ? ' (' + a.eval.reasons.join('; ') + ')' : ''}`);
-    if (a.eval.verdict === 'pass') { finish(r, 'verified', `Verified by the evaluator; candidate is on branch ${r.branch} (not merged)`); return save(vault, r); }
-    if (r.attempts.length > r.maxRepairs) { finish(r, 'escalated', `Still failing after ${r.attempts.length} attempt(s): needs the user`); r.interventions++; return save(vault, r); }
+    if (a.eval.verdict === 'pass') { finish(r, 'verified', `Verified by the evaluator; candidate is on branch ${r.branch} (not merged)`); learn(vault, r); return save(vault, r); }
+    if (r.attempts.length > r.maxRepairs) { finish(r, 'escalated', `Still failing after ${r.attempts.length} attempt(s): needs the user`); r.interventions++; learn(vault, r); return save(vault, r); }
     if (r.budgetUsd) { // another attempt is expected to cost about what the earlier ones did on average
       const spent = r.attempts.reduce((s, x) => s + (x.cost_usd || 0), 0);
       if (spent + spent / r.attempts.length > r.budgetUsd) { finish(r, 'escalated', `Budget: $${spent.toFixed(2)} spent of $${r.budgetUsd.toFixed(2)}; a repair would likely go over, so it was not started`); r.interventions++; return save(vault, r); }
@@ -215,6 +215,41 @@ function step(store, runner, r, { sessionOf } = {}) {
     return launch(store, runner, r, conf);
   }
   return r;
+}
+
+// ---------- learning from the evaluator ----------
+/** The informative part of a failing test output: assertion and error lines, no stack frames or local paths. */
+function failureGist(tail) {
+  const lines = String(tail || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    .filter((l) => !/^at\s|node:internal|^Node\.js v|^\^+$|^throw |^[{}]$|^(code|generatedMessage|actual|expected|operator|diff):/.test(l)) // stack frames and Node's assertion object
+    .map((l) => l.replace(/^AssertionError(?: \[ERR_ASSERTION\])?:\s*/, '').replace(/[A-Za-z]:\\[^\s:'"]+|\/(?:Users|home|tmp)\/[^\s:'"]+/g, '<path>'));
+  const key = lines.filter((l) => /error|expected|actual|!==|assert|fail|not ok|should|\+ |- /i.test(l));
+  return (key.length ? key : lines).slice(0, 4).join(' | ').slice(0, 280);
+}
+
+/**
+ * Feed what the independent evaluator found back into Cortex's failure database, so the next worker on similar work
+ * sees it as a known pitfall (goalcontext serves pitfalls). Only failed attempts teach something: a run verified on its
+ * first attempt records nothing. Recorded once per run.
+ */
+function learn(vault, r) {
+  if (r.learned) return;
+  const failed = r.attempts.filter((x) => x.eval && x.eval.verdict === 'fail');
+  if (!failed.length) return;
+  const first = failed[0].eval;
+  const gist = failureGist(first.tests && first.tests.tail);
+  const cause = (gist || first.reasons.join('; ')) + (first.tamper && first.tamper.files && first.tamper.files.length ? ` (also edited protected tests: ${first.tamper.files.join(', ')})` : '');
+  const fixed = r.state === 'verified';
+  try {
+    const rec = require('./intel').failures.record(vault, {
+      task: [r.goal, ...(r.acceptance || [])].join(' · ').slice(0, 240),
+      cause, type: first.tamper && first.tamper.files && first.tamper.files.length ? 'test-tamper' : 'test-failure',
+      fix: fixed ? `A repair that addressed exactly this was verified by the evaluator (goal run ${r.id}, attempt ${r.attempts.length}).` : null,
+      prevention: null, // the cause already says what to handle; repeating it only costs context
+      project: r.project, model: r.model || null, source: 'goal-evaluator', evidence: `goal run ${r.id}: ${failed.length} failed attempt(s), final state ${r.state}`,
+    });
+    r.learned = rec.id; log(r, `Recorded what failed as a known pitfall (${rec.id}) for later work`);
+  } catch { /* learning is optional; never break the run */ }
 }
 
 function launch(store, runner, r, conf) {
@@ -256,4 +291,4 @@ function report(r) {
   };
 }
 
-module.exports = { create, get, list, approve, reject, cancel, step, pass, startLoop, report, profiles, setProfiles, evaluate, runTests, workerPrompt, MAX_REPAIRS, TERMINAL, STATES };
+module.exports = { create, get, list, approve, reject, cancel, step, pass, startLoop, report, profiles, setProfiles, evaluate, runTests, workerPrompt, failureGist, learn, MAX_REPAIRS, TERMINAL, STATES };

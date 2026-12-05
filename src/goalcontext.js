@@ -41,7 +41,8 @@ function compile(store, r, task, { budgetTokens = DEFAULT_BUDGET } = {}) {
     const fl = require('./intel').failures.lookup(store.vault, want, { project: r.project, max: 4 });
     if (fl.length) {
       L.push('### Known pitfalls for this kind of work (from Cortex\'s failure database)', '');
-      for (const f of fl) L.push(`- ${f.type}${f.count > 1 ? ` (seen ${f.count}×)` : ''}: ${clip(f.task, 90)}${f.cause ? ` → cause: ${clip(f.cause, 120)}` : ''}${f.fix ? ` → fix that worked: ${clip(f.fix, 160)}` : ''}${f.prevention ? ` → prevent: ${clip(f.prevention, 120)}` : ''}`);
+      // The cause (what the evaluator saw) is the useful part, so it gets the room; an evaluator-verified repair is just noted.
+      for (const f of fl) L.push(`- ${f.type}${f.count > 1 ? ` (seen ${f.count}×)` : ''} on earlier work "${clip(f.task, 80)}": ${f.cause ? clip(f.cause, 260) : 'no detail'}${f.fix ? (f.source === 'goal-evaluator' ? ' → solved by a verified repair' : ` → fix that worked: ${clip(f.fix, 160)}`) : ''}${f.prevention ? ` → prevent: ${clip(f.prevention, 120)}` : ''}`);
       L.push('');
       served.pitfalls = fl.map((f) => f.id).filter(Boolean);
     }
