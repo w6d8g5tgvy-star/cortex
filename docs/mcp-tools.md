@@ -272,11 +272,13 @@ Ask Cortex Fetcher to research a topic on YouTube: it finds videos, a usefulness
 
 ## fetcher_status
 
-Status and results of Fetcher research (one id, or the latest requests): videos checked, worth-it count, top scores, and the lesson memory id.
+Status and results of Fetcher research (one id, or the latest requests): videos checked, worth-it count, top scores, and the lesson memory id. With audit: true, an offline audit of every lesson instead: where each technique came from (official documentation or not, how many sources) and whether goal runs served the lesson were verified more often than ones without it (held out, evaluator verdicts only).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | no | Fetcher job id (optional) |
+| `audit` | boolean | no | Audit the lessons (provenance and held-out usefulness) instead of listing research |
+| `project` | string | no | With audit: only lessons of this project (plus system ones) |
 
 ## goal_cancel
 

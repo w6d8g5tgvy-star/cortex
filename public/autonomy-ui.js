@@ -11,6 +11,7 @@
   .au-st.working,.au-st.evaluating,.au-st.queued{background:rgba(71,227,255,.14);color:#47e3ff}.au-st.awaiting_approval{background:rgba(245,184,75,.18);color:#f5b84b}
   .au-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
   .au-form label{font-size:12px;display:grid;gap:3px}
+  .au-ok{color:#3ee08f}.au-no{color:#ff8c8c}.au-later{color:#f5b84b}
   .au-pre{white-space:pre-wrap;font:11.5px ui-monospace,monospace;max-height:160px;overflow:auto;background:rgba(0,0,0,.25);padding:8px;border-radius:8px;margin:6px 0 0}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const E = (s) => (typeof esc === 'function' ? esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
@@ -22,14 +23,15 @@
     if (!main || main.querySelector('#au-panel')) return;
     const p = document.createElement('div'); p.className = 'panel'; p.id = 'au-panel'; p.style.marginBottom = '16px';
     const jb = main.querySelector('#jb-panel'); if (jb && jb.nextSibling) jb.parentNode.insertBefore(p, jb.nextSibling); else main.appendChild(p);
-    let proj = '';
+    let proj = ''; let rgoal = 'Build a Roblox game'; let ragent = 'connector app';
     const draw = async () => {
-      let goals, grants, local, profs;
+      let goals, grants, local, profs, ready, plans;
       try {
         [goals, grants, local] = await Promise.all([api('/api/goals'), api('/api/grants'), api('/api/settings').then((s) => !!s.local).catch(() => false)]);
         const projects = (S.projects || []);
         if (!proj && projects.length) proj = projects[0].slug;
         profs = proj ? await api('/api/test-profiles?project=' + encodeURIComponent(proj)) : { profiles: [] };
+        [ready, plans] = await Promise.all([api('/api/readiness?' + new URLSearchParams({ goal: rgoal, project: proj, agent: ragent })).catch(() => null), api('/api/goal-plans').catch(() => ({ plans: [] }))]);
       } catch (e) { p.innerHTML = `<h3>Autonomous work</h3><div class="small muted">${E(e.message)}</div>`; return; }
       const projOpts = (S.projects || []).map((x) => `<option value="${E(x.slug)}"${x.slug === proj ? ' selected' : ''}>${E(x.title)}</option>`).join('');
       const runRow = (r) => {
@@ -39,10 +41,26 @@
           ${last && last.verdict ? `<details><summary class="small" style="cursor:pointer">Evidence: attempt ${last.n} ${E(last.verdict)}${last.reasons && last.reasons.length ? ' — ' + E(last.reasons.join('; ')) : ''}</summary><div class="small">Tests ${last.tests.pass ? 'passed' : 'failed'} (exit ${E(last.tests.exit)}, ${last.tests.ms} ms${last.tests.hidden ? ', with hidden tests' : ''}) · tests untouched: ${last.tamper.ok ? 'yes' : 'NO (' + E(last.tamper.files.join(', ')) + ', reverted)'} · changed: ${E((last.changed.files || []).join(', ') || 'nothing')}</div><pre class="au-pre">${E(last.tests.output_tail)}</pre></details>` : ''}
           <div class="au-head" style="margin-top:6px">${r.state === 'awaiting_approval' ? `<button class="btn sm primary" data-g="approve" data-id="${r.id}">Approve</button><button class="btn sm ghost" data-g="reject" data-id="${r.id}">Decline</button>` : ''}${!r.terminal && r.state !== 'awaiting_approval' ? `<button class="btn sm" data-g="cancel" data-id="${r.id}">Cancel</button>` : ''}</div></div>`;
       };
+      const readyBox = (r) => {
+        const mark = (c) => c.ok ? '<span class="au-ok">✓</span>' : c.level === 'need' ? '<span class="au-no">✗</span>' : '<span class="au-later">○</span>';
+        const head = r.ready ? '<b class="au-ok">Ready: Cortex can start and verify this goal.</b>' : `<b class="au-no">Not ready: ${r.blockers.length} thing${r.blockers.length === 1 ? '' : 's'} to set up first.</b>`;
+        return `<div class="au-row"><div>${head}${r.domains.length ? ` <span class="small muted">(${E(r.domains.join(', '))})</span>` : ''}</div>
+          ${r.checks.map((c) => `<div class="small" style="margin-top:4px">${mark(c)} ${E(c.label)}${c.ok ? '' : ` <span class="muted">→ ${E(c.fix)}${c.level === 'playtest' ? ' (only for a real playtest)' : c.level === 'optional' ? ' (optional: without it you approve each run)' : ''}</span>`}</div>`).join('')}
+          ${r.limits.length ? `<div class="small muted" style="margin-top:6px">${E(r.limits.join(' '))}</div>` : ''}</div>`;
+      };
+      const planRow = (x) => `<div class="au-row"><div class="au-head"><b>${E(x.title)}</b><span class="au-st ${E(x.state)}">${E(label[x.state] || x.state)}</span></div>
+        <div class="small muted">${E(x.project)} · asked by ${E(x.requested_by)} · ${x.metrics.verified}/${x.metrics.steps} steps verified, ${x.metrics.first_try_passes} first try, ${x.metrics.repairs} repair(s), $${x.metrics.cost_usd}${x.branch ? ` · branch <code>${E(x.branch)}</code>` : ''}</div>
+        ${x.steps.map((st) => `<div class="small">${st.n}. ${E(st.goal.slice(0, 120))} · <span class="au-st ${E(st.state)}">${E(st.state)}</span></div>`).join('')}
+        <div class="au-head" style="margin-top:6px">${x.state === 'awaiting_approval' ? `<button class="btn sm primary" data-pl="approve" data-id="${x.id}">Approve all steps</button><button class="btn sm ghost" data-pl="reject" data-id="${x.id}">Decline</button>` : ''}${!x.terminal && x.state !== 'awaiting_approval' ? `<button class="btn sm" data-pl="cancel" data-id="${x.id}">Cancel</button>` : ''}</div></div>`;
       const grantRow = (g) => `<div class="au-row"><div class="au-head"><b>${E(g.agent)}</b><span class="au-st ${E(g.status)}">${E(g.status)}</span>${g.status === 'active' ? `<button class="btn sm" data-r="${g.id}">Revoke</button>` : ''}</div>
         <div class="small muted">Projects: ${E(g.projects.join(', '))} · computers: ${E(g.computers.join(', '))} · ${E(g.tools.join('/'))}${g.models.length ? ' (' + E(g.models.join(', ')) + ')' : ''} · ${g.maxConcurrent} at once, ${g.jobsPerDay}/day, ${g.maxMinutesPerJob} min/job · ${g.autoApprove ? 'no per-job approval' : 'each job needs your OK'} · until ${E(String(g.expiresAt).slice(0, 10))}</div></div>`;
       p.innerHTML = `<h3>Autonomous work</h3>
         <p class="small muted" style="margin:4px 0 0">Give an AI a goal; a worker does it in a separate copy of the project and Cortex checks it with your own test command (the worker's claims are not trusted). Verified work waits on its own branch for you; nothing is merged or released by itself.</p>
+        <div class="au-sec"><h4>Get ready</h4>
+          <div class="small muted">What a goal in the project chosen under Test profiles needs before an AI can start it, checked on this computer. Read-only: nothing is installed or changed.</div>
+          <form class="au-form" id="au-rf"><label>Goal<input class="input" name="goal" value="${E(rgoal)}"></label><label>Asked by<input class="input" name="agent" value="${E(ragent)}"></label><button class="btn sm" style="align-self:end">Check again</button></form>
+          ${ready ? readyBox(ready) : '<div class="small muted">Readiness check unavailable.</div>'}</div>
+        ${plans.plans.length ? `<div class="au-sec"><h4>Goal plans</h4>${plans.plans.slice(0, 5).map(planRow).join('')}</div>` : ''}
         <div class="au-sec"><h4>Goal runs</h4>${goals.runs.length ? goals.runs.slice(0, 8).map(runRow).join('') : '<div class="small muted">None yet. An AI with a grant starts one with goal_start.</div>'}</div>
         <div class="au-sec"><h4>Grants: what outside AIs may start</h4>${grants.grants.filter((g) => g.status === 'active').map(grantRow).join('') || '<div class="small muted">No active grants: every job an AI asks for waits for your approval.</div>'}
           ${local ? `<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="au-req"${grants.requireGrant ? ' checked' : ''}> Refuse AIs that have no grant</label>
@@ -66,6 +84,8 @@
             <button class="btn sm primary">Save profile</button></form></details>` : ''}</div>`;
       p.querySelectorAll('[data-g]').forEach((b) => (b.onclick = async () => { try { if (b.dataset.g === 'cancel') { if (!confirm('Cancel this goal run and stop its agent?')) return; await api('/api/goals/cancel', { method: 'POST', body: { id: b.dataset.id } }); } else await api('/api/goals/approve', { method: 'POST', body: { id: b.dataset.id, reject: b.dataset.g === 'reject' } }); draw(); } catch (e) { fail(e); } }));
       p.querySelectorAll('[data-r]').forEach((b) => (b.onclick = async () => { if (!confirm('Revoke this grant? Running work inside it is stopped.')) return; try { await api('/api/grants/revoke', { method: 'POST', body: { id: b.dataset.r } }); toast('Grant revoked'); draw(); } catch (e) { fail(e); } }));
+      p.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = async () => { try { if (b.dataset.pl === 'cancel') { if (!confirm('Cancel this plan and stop its running step?')) return; await api('/api/goal-plans/cancel', { method: 'POST', body: { id: b.dataset.id } }); } else await api('/api/goal-plans/approve', { method: 'POST', body: { id: b.dataset.id, reject: b.dataset.pl === 'reject' } }); draw(); } catch (e) { fail(e); } }));
+      const rf = p.querySelector('#au-rf'); if (rf) rf.onsubmit = (e) => { e.preventDefault(); const f = new FormData(rf); rgoal = String(f.get('goal') || '').trim() || rgoal; ragent = String(f.get('agent') || '').trim(); draw(); };
       const sel = p.querySelector('#au-proj'); if (sel) sel.onchange = () => { proj = sel.value; draw(); };
       const req = p.querySelector('#au-req'); if (req) req.onchange = async () => { try { await api('/api/grants/require', { method: 'POST', body: { on: req.checked } }); toast('Saved'); } catch (e) { fail(e); } };
       const gf = p.querySelector('#au-gf'); if (gf) gf.onsubmit = async (e) => { e.preventDefault(); const f = new FormData(gf); try { await api('/api/grants', { method: 'POST', body: { agent: f.get('agent'), projects: [f.get('projects')], maxConcurrent: f.get('maxConcurrent'), jobsPerDay: f.get('jobsPerDay'), maxMinutesPerJob: f.get('maxMinutesPerJob'), days: f.get('days'), autoApprove: f.get('autoApprove') === 'on' } }); toast('Grant created'); draw(); } catch (err) { fail(err); } };

@@ -41,7 +41,7 @@ function fakeRunner(behave = {}) {
     return { id: 'job-' + k + '-' + Math.random().toString(36).slice(2, 6) };
   } };
 }
-const sessionOf = () => ({ status: 'done', cost_usd: 0.2 });
+const sessionOf = () => ({ status: 'done', cost_usd: 0.2, usage: { input: 1000, output: 200, cachedInput: 600 }, model: 'claude-sonnet-test', turns: 3 });
 function drive(runner, id, max = 40) { for (let i = 0; i < max; i++) { let p = GP.get(vault, id); if (GP.TERMINAL.includes(p.state) || p.state === 'awaiting_approval') return p; GP.advance(store, p); for (const r of GR.list(vault)) if (!GR.TERMINAL.includes(r.state) && r.plan === id) GR.step(store, runner, r, { sessionOf }); } return GP.get(vault, id); }
 const STEPS = [{ goal: 'Create the world module (src/world.js, size() = 10)', profile: 'world' }, { goal: 'Add the score module (src/score.js, add(a, b))', profile: 'score', acceptance: ['the world still works'] }];
 
@@ -68,6 +68,7 @@ try {
   const rep = GP.report(vault, p);
   assert.deepStrictEqual([rep.metrics.steps, rep.metrics.verified, rep.metrics.first_try_passes, rep.metrics.interventions], [2, 2, 2, 1]);
   assert.strictEqual(rep.metrics.cost_usd, 0.4);
+  const a0 = GR.report(s1).attempts[0]; assert.deepStrictEqual([a0.tokens, a0.model, a0.turns], [{ input: 1000, output: 200, cached_input: 600 }, 'claude-sonnet-test', 3], 'token accounting per attempt');
   assert.deepStrictEqual(s2.attempts[0].eval.diff.files, ['src/score.js'], 'step 2 is evaluated against step 1\'s result, so only its own change counts');
   ok('one approval runs all steps; each builds on the previous verified branch; the last branch holds the whole build; main untouched; per-step metrics');
 

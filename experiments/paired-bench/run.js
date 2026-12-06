@@ -93,6 +93,8 @@ async function trial(arm, n) {
       arm, trial: n, task: t.id, state: rep.state, verified: rep.state === 'verified', attempts: rep.attempts.length, first_attempt_pass: rep.attempts[0] && rep.attempts[0].verdict === 'pass',
       cost_usd: rep.metrics.cost_usd, seconds: Math.round((Date.now() - t0) / 1000), pitfalls_served: rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.pitfalls : 0,
       brief_tokens: rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.tokens : null, reasons: rep.attempts.map((a) => (a.reasons || []).join('; ')).filter(Boolean),
+      tokens: rep.attempts.every((a) => a.tokens) ? rep.attempts.reduce((x, a) => ({ input: x.input + a.tokens.input, output: x.output + a.tokens.output, cached_input: x.cached_input + a.tokens.cached_input }), { input: 0, output: 0, cached_input: 0 }) : null, // null = the runner reported no usage
+      worker_models: [...new Set(rep.attempts.map((a) => a.model).filter(Boolean))],
       fail_output: GR.get(vault, r.id).attempts.filter((a) => a.eval && a.eval.verdict === 'fail').map((a) => GR.failureGist(a.eval.tests.tail)), // full output, not the report's clipped tail
     });
     console.log(`  ${arm} #${n} ${t.id}: ${rep.state}, attempts ${rep.attempts.length}, first-try ${rows.at(-1).first_attempt_pass ? 'pass' : 'fail'}, pitfalls served ${rows.at(-1).pitfalls_served}, $${rep.metrics.cost_usd}, ${rows.at(-1).seconds}s`);
@@ -118,13 +120,21 @@ function summary(rows) {
   return by;
 }
 
+// Where the numbers come from, for independent review. No secrets: tool version and billing basis only.
+function provenance() {
+  if (FAKE) return { worker: 'fake (deterministic stand-in)', billing: 'none' };
+  const home = require('os').homedir(); const exe = [path.join(home, '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude')].find((p) => fs.existsSync(p)) || 'claude';
+  const v = spawnSync(exe, ['--version'], { encoding: 'utf8', shell: exe === 'claude' && process.platform === 'win32', timeout: 20000 });
+  return { worker: 'Claude Code CLI (claude -p) launched by Cortex', claude_code_version: String(v.stdout || '').trim() || 'unknown', billing: "the user's existing Claude subscription; cost_usd is Claude Code's API-price equivalent, not a charge", tokens: 'per attempt from the stream-json usage events: input includes cache reads and writes; cached_input is cache reads' };
+}
+
 (async () => {
   const sc = selfcheck();
   console.log('Self-check:', JSON.stringify(sc));
   if (!sc.every((x) => x.starter_fails && x.reference_passes_all && x.naive_passes_visible && x.naive_fails_hidden)) { console.error('Fixture self-check failed'); process.exit(1); }
   if (flag('selfcheck')) return;
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  const out = { started: new Date().toISOString(), commit, family: FAMILY, model: MODEL, fake: FAKE, trials: TRIALS, arms: ARMS, max_repairs: MAX_REPAIRS, rows: [] };
+  const out = { started: new Date().toISOString(), commit, family: FAMILY, model: MODEL, fake: FAKE, trials: TRIALS, arms: ARMS, max_repairs: MAX_REPAIRS, provenance: provenance(), rows: [] };
   console.log(`Paired benchmark (${FAMILY}): ${ARMS.join(' vs ')}, ${TRIALS} trial(s), model ${MODEL}${FAKE ? ' (FAKE worker: plumbing check only)' : ''}`);
   for (let n = FIRST; n < FIRST + TRIALS; n++) for (const arm of ARMS) out.rows.push(...await trial(arm, n)); // interleaved arms
   out.finished = new Date().toISOString(); out.summary = summary(out.rows);

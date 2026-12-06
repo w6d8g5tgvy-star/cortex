@@ -1,0 +1,150 @@
+{
+  "generated": "2026-12-06T00:22:48.209Z",
+  "how_to_rerun": [
+    "node experiments/paired-bench/run.js --selfcheck",
+    "node experiments/paired-bench/export.js"
+  ],
+  "sources": [
+    {
+      "file": "results/real-2026-12-05T18-34-48-726Z.json",
+      "sha256": "214382cfc58c933521df3e581d0c6b0dc27a573ddb42d39bac41c2b06e719dfc",
+      "family": "v1",
+      "commit": "66d2df9",
+      "model": "sonnet",
+      "trials": 3,
+      "started": "2026-12-05T18:34:48.726Z",
+      "finished": "2026-12-05T18:52:43.987Z",
+      "rows": 18,
+      "provenance": "not recorded in this file (it predates the provenance field); runs used Claude Code CLI under the user's existing subscription, and cost_usd is Claude Code's API-price equivalent"
+    },
+    {
+      "file": "results/real-v2-2026-12-05T20-04-16-411Z.json",
+      "sha256": "e5fc82b9a3c6028f42907571e5ef8cbfac265bec5b34dd3efae053034df510aa",
+      "family": "v2",
+      "commit": "a4ee5c6",
+      "model": "sonnet",
+      "trials": 3,
+      "started": "2026-12-05T20:04:16.411Z",
+      "finished": "2026-12-05T22:33:03.344Z",
+      "rows": 24,
+      "provenance": "not recorded in this file (it predates the provenance field); runs used Claude Code CLI under the user's existing subscription, and cost_usd is Claude Code's API-price equivalent"
+    },
+    {
+      "file": "results/real-v2-2026-12-05T22-33-44-605Z.json",
+      "sha256": "21a41ae316df39b019252d62a3379b731721dcb6540529b44cfe9f7a97716c22",
+      "family": "v2",
+      "commit": "27ebeae",
+      "model": "sonnet",
+      "trials": 1,
+      "started": "2026-12-05T22:33:44.605Z",
+      "finished": "2026-12-05T22:42:05.502Z",
+      "rows": 8,
+      "provenance": "not recorded in this file (it predates the provenance field); runs used Claude Code CLI under the user's existing subscription, and cost_usd is Claude Code's API-price equivalent"
+    },
+    {
+      "file": "results/real-v2-2026-12-05T22-42-32-991Z.json",
+      "sha256": "fbf019d6eed46a11503a9296186394eb09bfab3c338cf5b5bf8c34df05a88f15",
+      "family": "v2",
+      "commit": "27ebeae",
+      "model": "sonnet",
+      "trials": 1,
+      "started": "2026-12-05T22:42:32.991Z",
+      "finished": "2026-12-05T22:43:48.463Z",
+      "rows": 1,
+      "provenance": "not recorded in this file (it predates the provenance field); runs used Claude Code CLI under the user's existing subscription, and cost_usd is Claude Code's API-price equivalent"
+    }
+  ],
+  "criteria": {
+    "tasks_js_sha256": "c4cbb61c0aadd21e38a69d5b598b87fab786eae81a0ccaed31a1857dd84238d2",
+    "note": "Hashes are of the CURRENT tasks.js. The v2 temperature text changed after the v2 runs (see notes); everything else is as run.",
+    "families": {
+      "v1": [
+        {
+          "id": "price",
+          "text_sha256": "09ae1427f073cff80585ffd75f0d0a0b8104d03c44e3ee223d10303abe38eae4",
+          "visible_sha256": "620540c61850aa3a41e06778d03c1a62b5e35f8d0e8b69275853b3db7b926bcf",
+          "hidden_sha256": "9e96c29b0392aac42d0660468f2eeb353d64b1cc796da456e01271d393ada4d9",
+          "hidden_cases": 6
+        },
+        {
+          "id": "duration",
+          "text_sha256": "838318d2515aa20fe3ae792cd2335d34406e8d09ff422089ec9c3fa36bc0affc",
+          "visible_sha256": "6509e03ddc47bc60af9bf3c48e46e63528c8429dc3523b78aa2ec7bb3bd8fc06",
+          "hidden_sha256": "ab551a1bb3d832cfbf02c768caf8a6339a496c54fb55eb45e8b38ee407871189",
+          "hidden_cases": 6
+        },
+        {
+          "id": "percent",
+          "text_sha256": "41314fc2e56d35c2b9baa35bfa8267f30eb24dc6db6e039eb7b71a5585b271ae",
+          "visible_sha256": "664e96b84b1ad6c6168931a53bd0ba622e452377572a7fb97c4f5097676485df",
+          "hidden_sha256": "f3af54383d7c82b8a8b8db77c112c22b521cd555e22938cb4326f7cc4f32ca3c",
+          "hidden_cases": 6
+        }
+      ],
+      "v2": [
+        {
+          "id": "price",
+          "text_sha256": "5e12edd6568900ccf7f328d937580261e0eba4fd6e5d984cadc0f41119172240",
+          "visible_sha256": "620540c61850aa3a41e06778d03c1a62b5e35f8d0e8b69275853b3db7b926bcf",
+          "hidden_sha256": "9e96c29b0392aac42d0660468f2eeb353d64b1cc796da456e01271d393ada4d9",
+          "hidden_cases": 6
+        },
+        {
+          "id": "temperature",
+          "convention": true,
+          "text_sha256": "2acfc37b6456f74d5277ea53c4668ea5d44242147cc324faae06c0700dd37b45",
+          "visible_sha256": "fbbc4293bfaa6b40bc37e15dbdc03b48e4c0a36b802bd89efaaa378f89ad100b",
+          "hidden_sha256": "f2501d1bceb3506e6e5f40934a870c4db7c63493e3ade48f6874ee930e10e464",
+          "hidden_cases": 6
+        },
+        {
+          "id": "isbn",
+          "convention": true,
+          "text_sha256": "d60f1c2ca726593b5efa47a58a537b9ffadb75f6d0a0634aee0f608bfbbf7585",
+          "visible_sha256": "cd498d1d63b605a0bd0796750ee04a36d35f51deb405576f8a5949f5d1b2b8d4",
+          "hidden_sha256": "f9d9926a14e63319305fb25457c60466c4881e9a463016ea12cda8d2d3a01b25",
+          "hidden_cases": 6
+        },
+        {
+          "id": "bytes",
+          "convention": false,
+          "text_sha256": "777ed68360a1b97aeaf65bf5872978180ecb924c95ea1df9de9a206ef13f1be1",
+          "visible_sha256": "33844e1e2736af3f5dca8ef0e33d95021dcd82a0f42dee19e556ae4ca1b45622",
+          "hidden_sha256": "8390a52c4fc3e4b3ffba596de15a70f51e3efab2587c74bbb854800c657f7561",
+          "hidden_cases": 4
+        }
+      ]
+    },
+    "evaluator": "Cortex goal-run evaluator (src/goalrun.js): runs the approved test profile in the isolated worktree, then the held-out tests copied in; reverts edits to protected tests (tamper); bounded repair."
+  },
+  "notes": [
+    {
+      "file": "real-v2-2026-12-05T20-04-16-411Z.json",
+      "arm": "plain",
+      "trial": 1,
+      "task": "isbn",
+      "status": "excluded",
+      "reason": "The PC slept during this task (about 20:07–22:11 UTC); the row ran 7,422 s with no finished attempt.",
+      "evidence": "Windows power log (Power-Troubleshooter) shows the sleep; trial 4 was run as the replacement."
+    },
+    {
+      "file": "real-v2-2026-12-05T22-42-32-991Z.json",
+      "status": "diagnostic",
+      "reason": "A single plain rerun of the temperature task to read the full checker output. Not part of any total."
+    },
+    {
+      "family": "v2",
+      "task": "temperature",
+      "status": "fixture-ambiguity",
+      "filesBefore": "2026-12-05T23:00:00Z",
+      "reason": "The hidden case \"21.5K\" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording."
+    }
+  ],
+  "counts": {
+    "counted": 41,
+    "fixture-ambiguity": 8,
+    "excluded": 1,
+    "diagnostic": 1
+  },
+  "token_accounting": "tokens_* columns are empty for runs before per-attempt token recording was added; those runs kept cost_usd and brief_tokens only."
+}

@@ -1,0 +1,52 @@
+source,family,model,commit,arm,trial,task,state,verified,attempts,first_attempt_pass,cost_usd,seconds,pitfalls_served,brief_tokens,tokens_input,tokens_output,tokens_cached_input,status,status_reason,reasons
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,1,price,verified,true,2,false,0.3949,79,0,169,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,1,duration,verified,true,2,false,0.2713,74,0,177,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,1,percent,verified,true,2,false,0.2449,64,0,173,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,1,price,verified,true,2,false,0.2567,64,0,208,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,1,duration,verified,true,1,true,0.1204,33,1,282,,,,counted,,
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,1,percent,verified,true,1,true,0.119,33,1,278,,,,counted,,
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,2,price,verified,true,2,false,0.2527,64,0,169,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,2,duration,verified,true,2,false,0.2429,64,0,177,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,2,percent,verified,true,2,false,0.267,74,0,173,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,2,price,verified,true,2,false,0.2793,74,0,208,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,2,duration,verified,true,1,true,0.13,38,1,282,,,,counted,,
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,2,percent,verified,true,1,true,0.1139,33,1,278,,,,counted,,
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,3,price,verified,true,2,false,0.2871,79,0,169,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,3,duration,verified,true,2,false,0.2631,74,0,177,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,plain,3,percent,verified,true,2,false,0.2657,74,0,173,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,3,price,verified,true,2,false,0.2797,69,0,208,,,,counted,,tests failed (exit 1)
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,3,duration,verified,true,1,true,0.1322,38,1,282,,,,counted,,
+results/real-2026-12-05T18-34-48-726Z.json,v1,sonnet,66d2df9,cortex,3,percent,verified,true,1,true,0.1154,33,1,278,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,1,price,verified,true,2,false,0.4706,109,0,180,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,1,temperature,escalated,false,2,false,0.2738,79,0,192,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1) / tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,1,isbn,working,false,1,false,0,7422,0,180,,,,excluded,"The PC slept during this task (about 20:07–22:11 UTC); the row ran 7,422 s with no finished attempt.",
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,1,bytes,verified,true,1,true,0.134,43,0,177,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,1,price,verified,true,2,false,0.3297,105,0,219,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,1,temperature,verified,true,2,false,0.2559,74,1,302,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,1,isbn,verified,true,1,true,0.1173,33,2,341,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,1,bytes,verified,true,1,true,0.1414,38,2,338,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,2,price,verified,true,2,false,0.3196,95,0,180,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,2,temperature,escalated,false,2,false,0.2679,79,0,192,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1) / tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,2,isbn,verified,true,1,true,0.113,38,0,180,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,2,bytes,verified,true,1,true,0.1337,43,0,177,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,2,price,verified,true,2,false,0.3214,89,0,219,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,2,temperature,verified,true,2,false,0.2766,84,1,302,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,2,isbn,verified,true,1,true,0.137,43,2,341,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,2,bytes,verified,true,1,true,0.1371,43,2,338,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,3,price,verified,true,2,false,0.3048,79,0,180,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,3,temperature,escalated,false,2,false,0.2674,74,0,192,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1) / tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,3,isbn,verified,true,2,false,0.2545,69,0,180,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,plain,3,bytes,verified,true,1,true,0.1185,33,0,177,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,3,price,verified,true,2,false,0.3241,84,0,219,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,3,temperature,verified,true,2,false,0.2624,69,1,302,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1)
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,3,isbn,verified,true,1,true,0.1419,43,2,341,,,,counted,,
+results/real-v2-2026-12-05T20-04-16-411Z.json,v2,sonnet,a4ee5c6,cortex,3,bytes,verified,true,1,true,0.1344,38,2,338,,,,counted,,
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,plain,4,price,verified,true,2,false,0.3193,89,0,180,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,plain,4,temperature,escalated,false,2,false,0.2665,74,0,192,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1) / tests failed (exit 1)
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,plain,4,isbn,verified,true,2,false,0.2546,74,0,180,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,plain,4,bytes,verified,true,1,true,0.1198,38,0,177,,,,counted,,
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,cortex,4,price,verified,true,2,false,0.3334,94,0,219,,,,counted,,tests failed (exit 1)
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,cortex,4,temperature,verified,true,2,false,0.254,69,1,302,,,,fixture-ambiguity,"The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1)
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,cortex,4,isbn,verified,true,1,true,0.1186,28,2,341,,,,counted,,
+results/real-v2-2026-12-05T22-33-44-605Z.json,v2,sonnet,27ebeae,cortex,4,bytes,verified,true,1,true,0.1211,28,2,338,,,,counted,,
+results/real-v2-2026-12-05T22-42-32-991Z.json,v2,sonnet,27ebeae,plain,9,temperature,escalated,false,2,false,0.2694,74,0,192,,,,diagnostic,"A single plain rerun of the temperature task to read the full checker output. Not part of any total. | The hidden case ""21.5K"" expected null, but the task text did not say only Celsius and Fahrenheit were allowed. Workers that supported Kelvin failed it. The task text was fixed afterwards; these runs used the old wording.",tests failed (exit 1) / tests failed (exit 1)

@@ -1012,9 +1012,10 @@ function buildTools(store) {
     },
     {
       name: 'fetcher_status',
-      description: 'Status and results of Fetcher research (one id, or the latest requests): videos checked, worth-it count, top scores, and the lesson memory id.',
-      inputSchema: { type: 'object', properties: { id: str('Fetcher job id (optional)') } },
+      description: 'Status and results of Fetcher research (one id, or the latest requests): videos checked, worth-it count, top scores, and the lesson memory id. With audit: true, an offline audit of every lesson instead: where each technique came from (official documentation or not, how many sources) and whether goal runs served the lesson were verified more often than ones without it (held out, evaluator verdicts only).',
+      inputSchema: { type: 'object', properties: { id: str('Fetcher job id (optional)'), audit: { type: 'boolean', description: 'Audit the lessons (provenance and held-out usefulness) instead of listing research' }, project: str('With audit: only lessons of this project (plus system ones)') } },
       run: (a) => {
+        if (a.audit) return require('./lesson-audit').audit(store, { project: a.project });
         const { Fetcher } = require('./fetcher');
         const f = new Fetcher({ store, runner: null });
         if (a.id) { const j = f.get(a.id); if (!j) throw new Error('Unknown fetcher id'); return f.summary(j); }

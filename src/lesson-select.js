@@ -83,4 +83,4 @@ function briefLines(picks) {
   return [...picks.map((p) => `- ${p.line} (from ${p.lesson})`), '', 'Use these only if they fit. Read the full lesson with memory_get when you use one, say which technique you used, and report back with lesson_feedback if that tool is available.'];
 }
 
-module.exports = { select, briefLines, terms };
+module.exports = { select, briefLines, terms, lessonsIn };
