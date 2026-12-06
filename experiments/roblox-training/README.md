@@ -29,6 +29,7 @@ One project rule is deliberately never written in any task text: **bad input mak
 nothing; functions never raise errors.** Only held-out tests check it.
 
 - **How an agent learns it:** from the evaluator's feedback on an early step. Cortex records the finding and serves it to later steps and later runs.
+- **Inferred rules:** once 2 or more separate findings in the project expect the same outcome for bad input (such as nil), Cortex states it once in the brief as an inferred project rule with examples (`src/conventions.js`). This is generic, with no Roblox knowledge. Each step records `conventions_served`.
 - **What gets measured:**
   - **Within a run:** do later steps pass on the first try?
   - **Across runs:** with the training vault kept between runs, does step 1 pass on the first try too?

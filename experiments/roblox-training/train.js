@@ -111,13 +111,13 @@ async function train() {
     fixture_sha256: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'game.js'))).digest('hex').slice(0, 16),
     fake: FAKE, model: MODEL, context: CONTEXT, fresh_vault: flag('fresh'), label: arg('label'), vault: VAULT, max_repairs: MAX_REPAIRS,
     invalid: slept ? `computer slept ~${Math.round(slept / 60000)} min during this run` : undefined,
-    state: rep.state, metrics: rep.metrics, steps: rep.steps.map((s) => ({ step: ORDER[s.n - 1], state: s.state, first_try_pass: s.first_try_pass, attempts: s.attempts, repairs: s.repairs, cost_usd: s.cost_usd, minutes: s.minutes, pitfalls_served: s.pitfalls_served })),
+    state: rep.state, metrics: rep.metrics, steps: rep.steps.map((s) => ({ step: ORDER[s.n - 1], state: s.state, first_try_pass: s.first_try_pass, attempts: s.attempts, repairs: s.repairs, cost_usd: s.cost_usd, minutes: s.minutes, pitfalls_served: s.pitfalls_served, conventions_served: s.conventions_served })),
     failures: GR.list(VAULT).filter((r) => r.plan === plan.id).flatMap((r) => r.attempts.filter((a) => a.eval && a.eval.verdict === 'fail').map((a) => ({ step: r.profile.name, gist: GR.failureGist(a.eval.tests.tail) }))),
   };
   const dir = path.join(__dirname, 'results'); fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${FAKE ? 'fake' : 'real'}-${runId}.json`); fs.writeFileSync(f, JSON.stringify(result, null, 2));
   console.log(`\n${rep.state}: ${rep.metrics.verified}/${rep.metrics.steps} steps verified, ${rep.metrics.first_try_passes} first try, ${rep.metrics.repairs} repairs, $${rep.metrics.cost_usd}, ${rep.metrics.minutes} min`);
-  for (const s of result.steps) console.log(`  ${s.step.padEnd(12)} ${String(s.state).padEnd(9)} first try ${s.first_try_pass ? 'yes' : 'no '}  repairs ${s.repairs}  pitfalls served ${s.pitfalls_served ?? 0}`);
+  for (const s of result.steps) console.log(`  ${s.step.padEnd(12)} ${String(s.state).padEnd(9)} first try ${s.first_try_pass ? 'yes' : 'no '}  repairs ${s.repairs}  pitfalls served ${s.pitfalls_served ?? 0}  rules served ${s.conventions_served ?? 0}`);
   console.log('Saved', path.relative(ROOT, f));
   try { for (const w of require(path.join(ROOT, 'src', 'workspaces')).list(repo)) require(path.join(ROOT, 'src', 'workspaces')).close(repo, w, { force: true, removeBranch: true }); } catch { /* best effort */ }
   return result;

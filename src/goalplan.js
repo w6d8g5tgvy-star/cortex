@@ -97,7 +97,7 @@ function pass(store) { const out = []; for (const p of list(store.vault)) { if (
 function report(vault, p) {
   const steps = p.steps.map((s) => {
     const r = s.run ? GR.get(vault, s.run) : null; const rep = r ? GR.report(r) : null;
-    return { n: s.n, goal: s.goal, profile: s.profile, state: s.state, run: s.run, branch: s.branch, first_try_pass: rep ? !!(rep.attempts[0] && rep.attempts[0].verdict === 'pass') : undefined, attempts: rep ? rep.metrics.attempts : 0, repairs: rep ? rep.metrics.repairs : 0, cost_usd: rep ? rep.metrics.cost_usd : 0, minutes: rep ? rep.metrics.minutes : 0, pitfalls_served: rep && rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.pitfalls : undefined };
+    return { n: s.n, goal: s.goal, profile: s.profile, state: s.state, run: s.run, branch: s.branch, first_try_pass: rep ? !!(rep.attempts[0] && rep.attempts[0].verdict === 'pass') : undefined, attempts: rep ? rep.metrics.attempts : 0, repairs: rep ? rep.metrics.repairs : 0, cost_usd: rep ? rep.metrics.cost_usd : 0, minutes: rep ? rep.metrics.minutes : 0, pitfalls_served: rep && rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.pitfalls : undefined, conventions_served: rep && rep.attempts[0] && rep.attempts[0].context ? rep.attempts[0].context.conventions : undefined };
   });
   const sum = (k) => Math.round(steps.reduce((x, s) => x + (s[k] || 0), 0) * 1000) / 1000;
   return {
