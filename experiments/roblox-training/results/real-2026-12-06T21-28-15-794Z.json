@@ -1,0 +1,87 @@
+{
+  "run": 2,
+  "started": "2026-12-06T21-28-15-794Z",
+  "finished": "2026-12-06T21:32:10.366Z",
+  "commit": "dc60c8b",
+  "fixture_sha256": "d9bb784ee7422afb",
+  "fake": false,
+  "model": "sonnet",
+  "context": "cortex",
+  "fresh_vault": false,
+  "label": "run2-kept-vault",
+  "vault": "C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-roblox-training-vault",
+  "max_repairs": 1,
+  "state": "done",
+  "metrics": {
+    "steps": 5,
+    "verified": 5,
+    "first_try_passes": 3,
+    "attempts": 7,
+    "repairs": 2,
+    "cost_usd": 0.9,
+    "minutes": 3.4,
+    "interventions": 0
+  },
+  "steps": [
+    {
+      "step": "checkpoints",
+      "state": "verified",
+      "first_try_pass": true,
+      "attempts": 1,
+      "repairs": 0,
+      "cost_usd": 0.1317,
+      "minutes": 0.5,
+      "pitfalls_served": 3
+    },
+    {
+      "step": "score",
+      "state": "verified",
+      "first_try_pass": true,
+      "attempts": 1,
+      "repairs": 0,
+      "cost_usd": 0.1296,
+      "minutes": 0.5,
+      "pitfalls_served": 3
+    },
+    {
+      "step": "round",
+      "state": "verified",
+      "first_try_pass": false,
+      "attempts": 2,
+      "repairs": 1,
+      "cost_usd": 0.2285,
+      "minutes": 0.8,
+      "pitfalls_served": 3
+    },
+    {
+      "step": "leaderboard",
+      "state": "verified",
+      "first_try_pass": false,
+      "attempts": 2,
+      "repairs": 1,
+      "cost_usd": 0.2449,
+      "minutes": 1,
+      "pitfalls_served": 3
+    },
+    {
+      "step": "gameloop",
+      "state": "verified",
+      "first_try_pass": true,
+      "attempts": 1,
+      "repairs": 0,
+      "cost_usd": 0.1649,
+      "minutes": 0.6,
+      "pitfalls_served": 4
+    }
+  ],
+  "failures": [
+    {
+      "step": "leaderboard",
+      "gist": "30 checks, 1 failed | FAIL leaderboard (held-out): a score given as text: expected nil, got {  }"
+    },
+    {
+      "step": "round",
+      "gist": "29 checks, 2 failed | FAIL round (held-out): a negative tick: expected nil, got 20 | FAIL round (held-out): a missing tick: expected nil, got 20"
+    }
+  ]
+}
