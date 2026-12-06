@@ -189,7 +189,7 @@ return Score
   },
   {
     id: 'round', file: 'src/shared/Round.luau',
-    goal: 'Create the round timer in src/shared/Round.luau. Round.new(durationSeconds) returns a round in state "waiting" with the full time left. Round.start(round) moves a waiting round to "running" and returns the state. Round.tick(round, dt) takes dt seconds off the time left while the round is running (it does nothing otherwise) and returns the time left; when the time reaches 0 the state becomes "ended" and the time left stays 0. Round.state(round) and Round.timeLeft(round) return the current state and time left.',
+    goal: 'Create the round timer in src/shared/Round.luau. Round.new(durationSeconds), where a valid duration is a number of seconds greater than 0, returns a round in state "waiting" with the full time left. Round.start(round) moves a waiting round to "running" and returns the state. Round.tick(round, dt) takes dt seconds off the time left while the round is running (it does nothing otherwise) and returns the time left; when the time reaches 0 the state becomes "ended" and the time left stays 0. Round.state(round) and Round.timeLeft(round) return the current state and time left.',
     acceptance: ['`lune run run-tests round` passes, including held-out tests'],
     starter: stub('Round', ['new(durationSeconds)', 'start(round)', 'tick(round, dt)', 'state(round)', 'timeLeft(round)']),
     visible: `local R = require("../src/shared/Round")

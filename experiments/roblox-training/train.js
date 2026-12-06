@@ -108,6 +108,7 @@ async function train() {
   const rep = GP.report(VAULT, plan);
   const result = {
     run: previous + 1, started: runId, finished: new Date().toISOString(), commit: spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(),
+    fixture_sha256: require('crypto').createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'game.js'))).digest('hex').slice(0, 16),
     fake: FAKE, model: MODEL, context: CONTEXT, fresh_vault: flag('fresh'), label: arg('label'), vault: VAULT, max_repairs: MAX_REPAIRS,
     invalid: slept ? `computer slept ~${Math.round(slept / 60000)} min during this run` : undefined,
     state: rep.state, metrics: rep.metrics, steps: rep.steps.map((s) => ({ step: ORDER[s.n - 1], state: s.state, first_try_pass: s.first_try_pass, attempts: s.attempts, repairs: s.repairs, cost_usd: s.cost_usd, minutes: s.minutes, pitfalls_served: s.pitfalls_served })),
