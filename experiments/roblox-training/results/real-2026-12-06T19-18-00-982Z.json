@@ -1,0 +1,90 @@
+{
+  "run": 1,
+  "started": "2026-12-06T19-18-00-982Z",
+  "finished": "2026-12-06T19:22:56.084Z",
+  "commit": "77fcfde",
+  "fake": false,
+  "model": "sonnet",
+  "context": "cortex",
+  "fresh_vault": true,
+  "label": "first-real",
+  "vault": "C:\\Users\\sheri\\AppData\\Local\\Temp\\cortex-roblox-training-vault",
+  "max_repairs": 1,
+  "state": "done",
+  "metrics": {
+    "steps": 5,
+    "verified": 5,
+    "first_try_passes": 2,
+    "attempts": 8,
+    "repairs": 3,
+    "cost_usd": 1.05,
+    "minutes": 4.4,
+    "interventions": 0
+  },
+  "steps": [
+    {
+      "step": "checkpoints",
+      "state": "verified",
+      "first_try_pass": false,
+      "attempts": 2,
+      "repairs": 1,
+      "cost_usd": 0.2507,
+      "minutes": 1,
+      "pitfalls_served": 0
+    },
+    {
+      "step": "score",
+      "state": "verified",
+      "first_try_pass": false,
+      "attempts": 2,
+      "repairs": 1,
+      "cost_usd": 0.2514,
+      "minutes": 1,
+      "pitfalls_served": 1
+    },
+    {
+      "step": "round",
+      "state": "verified",
+      "first_try_pass": false,
+      "attempts": 2,
+      "repairs": 1,
+      "cost_usd": 0.236,
+      "minutes": 1,
+      "pitfalls_served": 2
+    },
+    {
+      "step": "leaderboard",
+      "state": "verified",
+      "first_try_pass": true,
+      "attempts": 1,
+      "repairs": 0,
+      "cost_usd": 0.124,
+      "minutes": 0.5,
+      "pitfalls_served": 3
+    },
+    {
+      "step": "gameloop",
+      "state": "verified",
+      "first_try_pass": true,
+      "attempts": 1,
+      "repairs": 0,
+      "cost_usd": 0.1874,
+      "minutes": 0.9,
+      "pitfalls_served": 3
+    }
+  ],
+  "failures": [
+    {
+      "step": "round",
+      "gist": "29 checks, 1 failed | FAIL round (held-out): a zero duration: expected nil, got { state = \"waiting\", timeLeft = 0 }"
+    },
+    {
+      "step": "score",
+      "gist": "21 checks, 6 failed | FAIL score (held-out): a negative coin value: expected nil, got 10 | FAIL score (held-out): a coin value given as text: expected nil, got 10 | FAIL score (held-out): a missing coin id: expected nil, got 10"
+    },
+    {
+      "step": "checkpoints",
+      "gist": "15 checks, 7 failed | FAIL checkpoints (held-out): a missing checkpoint index: expected nil, got 1 | FAIL checkpoints (held-out): a checkpoint index given as text: expected nil, got 1 | FAIL checkpoints (held-out): a fractional checkpoint index: expected nil, got 1"
+    }
+  ]
+}
