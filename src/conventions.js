@@ -29,13 +29,14 @@ function cases(text) {
 
 /**
  * Distil conventions from a project's evaluator findings. `findings` are failure-database records
- * ({ id, cause, task }). Returns [{ outcome, support, findings: [ids], examples: [case text] }], strongest first.
+ * ({ id, cause, causes?, task }); every kept cause of a merged record is read. Returns
+ * [{ outcome, support, findings: [ids], examples: [case text] }], strongest first.
  */
 function distil(findings, { min = MIN_FINDINGS } = {}) {
   const by = new Map();
   for (const f of findings || []) {
     const seen = new Set();
-    for (const c of cases(f.cause)) {
+    for (const c of [f.cause, ...(f.causes || [])].flatMap(cases)) {
       const g = by.get(c.outcome) || { outcome: c.outcome, findings: [], per: [] };
       if (!seen.has(c.outcome)) { g.findings.push(f.id); g.per.push([]); seen.add(c.outcome); }
       g.per[g.per.length - 1].push(c.case);

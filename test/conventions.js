@@ -43,6 +43,19 @@ try {
   assert.ok(after.text.indexOf('conventions inferred') < after.text.indexOf('## Your goal'), 'the goal stays last');
   ok('the goal brief states the convention once 2 evaluator findings agree, and records it as served');
 
+  // A similar later failure is merged into the earlier record: its new cases must not be lost (seen in Coin Run run 2).
+  const task = 'Create the round timer · tests pass';
+  const r1 = I.failures.record(store.vault, { task, cause: '29 checks, 1 failed | FAIL round (held-out): a zero duration: expected nil, got { state = "waiting" }', type: 'test-failure', project: 'game', source: 'goal-evaluator' });
+  const r2 = I.failures.record(store.vault, { task, cause: '29 checks, 2 failed | FAIL round (held-out): a negative tick: expected nil, got 20 | FAIL round (held-out): a missing tick: expected nil, got 20', type: 'test-failure', project: 'game', source: 'goal-evaluator' });
+  assert.ok(r2.merged && r2.id === r1.id && r2.count === 2, 'similar failure merged');
+  assert.ok(/a negative tick/.test(r2.cause) && /a missing tick/.test(r2.cause) && /a zero duration/.test(r2.cause), 'merged cause keeps old and new cases: ' + r2.cause);
+  assert.ok(r2.cause.indexOf('a negative tick') < r2.cause.indexOf('a zero duration'), 'newest cases first');
+  assert.strictEqual(r2.causes.length, 2);
+  const r3 = I.failures.record(store.vault, { task, cause: r2.causes[1], type: 'test-failure', project: 'game', source: 'goal-evaluator' });
+  assert.strictEqual(r3.causes.length, 2, 'a repeated cause is not stored twice');
+  assert.ok(C.distil(I.failures.all(store.vault).filter((f) => f.source === 'goal-evaluator'))[0].examples.includes('a missing tick'));
+  ok('merging a similar failure keeps the new cases (newest first) and the rule sees them');
+
   assert.ok(!/conventions inferred/.test(GC.compile(store, { ...goal, project: 'other' }, 'Do it').text), 'other projects do not get it');
   assert.ok(!/conventions inferred/.test(GC.compile(store, { ...goal, context: 'plain' }, 'Do it').text), 'plain context gets nothing');
   ok('only the same project, and never in plain mode');

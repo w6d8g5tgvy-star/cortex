@@ -50,6 +50,15 @@ const failures = {
     const same = all.find((x) => x.type === rec.type && x.project === rec.project && jacc(terms(`${x.task} ${x.cause}`), key) >= 0.5);
     if (same) {
       same.count = (same.count || 1) + 1; same.last = new Date().toISOString();
+      // Keep what is new about this occurrence. A similar failure often fails on different cases ("a negative tick"
+      // after "a zero duration"); keeping only the first cause used to lose those details. The newest distinct causes
+      // are kept in `causes`, and `cause` becomes their " | "-separated parts, newest first, without repeats.
+      if (rec.cause && rec.cause !== same.cause) {
+        const causes = [...new Set([...(same.causes || (same.cause ? [same.cause] : [])), rec.cause])].slice(-6);
+        const parts = [];
+        for (const c of [...causes].reverse()) for (const part of String(c).split(' | ').map((x) => x.trim()).filter(Boolean)) if (!parts.includes(part)) parts.push(part);
+        same.causes = causes; same.cause = clip(parts.join(' | '), 600);
+      }
       for (const k of ['fix', 'prevention', 'evidence']) if (rec[k] && !same[k]) same[k] = rec[k];
       if (rec.model && !(same.models || []).includes(rec.model)) same.models = [...(same.models || []), rec.model].slice(-6);
       writeJson(this.file(vault), all); return { ...same, merged: true };
