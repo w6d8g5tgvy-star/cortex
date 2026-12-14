@@ -50,6 +50,32 @@ node experiments/roblox-training/train.js --model=sonnet # a real training run
 
 Requirements: `lune` and `rojo` on PATH, and Git.
 
+## Control protocol (sealed checks)
+
+- **Sealed checks** (`sealed.js`, 29 checks) test the same unstated rule in places the feedback held-out tests do not cover.
+  - **Who sees them:** they are never copied into a worker's repository, never run by Cortex's evaluator, and never printed by name.
+  - **How they are scored:** `train.js` scores them itself, with its own runner, on each verified step's final code, so a pass can only come from applying the rule.
+  - **Checks on the checks:** the self-check confirms the reference passes every sealed check, the naive version misses some, and no sealed name appears in anything a worker can see.
+- **Leak check:** after every run, `train.js` scans the training vault for sealed check names. A hit marks the run as not comparable.
+- **Fingerprints:** every result records `fixture_sha256` (game.js), `sealed_sha256` (sealed.js) and the commit.
+- **The protocol** (`protocol.js`) runs three arms, interleaved, N runs each:
+  - **A plain:** the goal prompt only, in a throwaway vault.
+  - **B fresh:** Cortex with a throwaway empty vault.
+  - **C kept:** Cortex with a copy of one frozen snapshot, so its runs never feed each other.
+  - **Safeguards:**
+    - With no flags, it only prints the plan and budget.
+    - `--fake` executes the plumbing with no AI.
+    - Real runs need `--approved`, which only the user may give, and a clean git tree.
+    - It finishes by checking comparability and exporting.
+- **Export** (`export.js`): `results/review/[<protocol>/]rows.csv` (one row per run and step) and `manifest.json`. The manifest has SHA-256 of every result and source, per-arm means, and excluded runs with the reason.
+
+```
+node experiments/roblox-training/train.js --save-snapshot=<dir> --snapshot-only    # freeze the training vault
+node experiments/roblox-training/protocol.js --snapshot=<dir>                       # plan + budget, runs nothing
+node experiments/roblox-training/protocol.js --snapshot=<dir> --fake --runs=1       # plumbing check, no AI
+node experiments/roblox-training/protocol.js --snapshot=<dir> --approved            # REAL runs (user approval only)
+```
+
 ## Before a real run
 
 A real run starts Claude Code workers that use the user's existing Claude subscription. The worst case is 5 steps,

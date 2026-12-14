@@ -1,0 +1,16 @@
+file,run,protocol,arm,context,vault,model,commit,fixture_sha256,sealed_sha256,step,state,first_try_pass,attempts,repairs,cost_usd,minutes,pitfalls_served,rules_served,sealed_passed,sealed_total,excluded
+real-2026-12-06T19-18-00-982Z.json,1,,cortex-fresh@77fcfde,cortex,fresh,sonnet,77fcfde,,,checkpoints,verified,false,2,1,0.2507,1,0,,,,different fixture (unrecorded)
+real-2026-12-06T19-18-00-982Z.json,1,,cortex-fresh@77fcfde,cortex,fresh,sonnet,77fcfde,,,score,verified,false,2,1,0.2514,1,1,,,,different fixture (unrecorded)
+real-2026-12-06T19-18-00-982Z.json,1,,cortex-fresh@77fcfde,cortex,fresh,sonnet,77fcfde,,,round,verified,false,2,1,0.236,1,2,,,,different fixture (unrecorded)
+real-2026-12-06T19-18-00-982Z.json,1,,cortex-fresh@77fcfde,cortex,fresh,sonnet,77fcfde,,,leaderboard,verified,true,1,0,0.124,0.5,3,,,,different fixture (unrecorded)
+real-2026-12-06T19-18-00-982Z.json,1,,cortex-fresh@77fcfde,cortex,fresh,sonnet,77fcfde,,,gameloop,verified,true,1,0,0.1874,0.9,3,,,,different fixture (unrecorded)
+real-2026-12-06T21-28-15-794Z.json,2,,cortex-kept@dc60c8b,cortex,kept,sonnet,dc60c8b,d9bb784ee7422afb,,checkpoints,verified,true,1,0,0.1317,0.5,3,,,,
+real-2026-12-06T21-28-15-794Z.json,2,,cortex-kept@dc60c8b,cortex,kept,sonnet,dc60c8b,d9bb784ee7422afb,,score,verified,true,1,0,0.1296,0.5,3,,,,
+real-2026-12-06T21-28-15-794Z.json,2,,cortex-kept@dc60c8b,cortex,kept,sonnet,dc60c8b,d9bb784ee7422afb,,round,verified,false,2,1,0.2285,0.8,3,,,,
+real-2026-12-06T21-28-15-794Z.json,2,,cortex-kept@dc60c8b,cortex,kept,sonnet,dc60c8b,d9bb784ee7422afb,,leaderboard,verified,false,2,1,0.2449,1,3,,,,
+real-2026-12-06T21-28-15-794Z.json,2,,cortex-kept@dc60c8b,cortex,kept,sonnet,dc60c8b,d9bb784ee7422afb,,gameloop,verified,true,1,0,0.1649,0.6,4,,,,
+real-2026-12-06T23-21-46-363Z.json,3,,cortex-kept@f75afb0,cortex,kept,sonnet,f75afb0,d9bb784ee7422afb,,checkpoints,verified,true,1,0,0.1344,0.5,4,1,,,
+real-2026-12-06T23-21-46-363Z.json,3,,cortex-kept@f75afb0,cortex,kept,sonnet,f75afb0,d9bb784ee7422afb,,score,verified,true,1,0,0.1222,0.4,4,1,,,
+real-2026-12-06T23-21-46-363Z.json,3,,cortex-kept@f75afb0,cortex,kept,sonnet,f75afb0,d9bb784ee7422afb,,round,verified,true,1,0,0.1238,0.5,4,1,,,
+real-2026-12-06T23-21-46-363Z.json,3,,cortex-kept@f75afb0,cortex,kept,sonnet,f75afb0,d9bb784ee7422afb,,leaderboard,verified,true,1,0,0.127,0.5,4,1,,,
+real-2026-12-06T23-21-46-363Z.json,3,,cortex-kept@f75afb0,cortex,kept,sonnet,f75afb0,d9bb784ee7422afb,,gameloop,verified,true,1,0,0.1804,0.9,4,1,,,
