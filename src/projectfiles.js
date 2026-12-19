@@ -353,20 +353,24 @@ async function syncSides(A, B, project, opts = {}) {
     }
   };
   await flow(A, B, d.send, out.sent); await flow(B, A, d.receive, out.received);
-  for (const p of d.conflict) {
+  const settle = async (p) => {
     const a = mA[p]; const b = mB[p];
     if (a.deleted || b.deleted) { // edit beats delete: copy the live version over the deleted one
       const [from, to, bucket] = a.deleted ? [B, A, out.received] : [A, B, out.sent];
       const r = await to.apply(project, await from.entries(project, [p]), o); bucket.push(...r.applied.map((x) => x.path)); out.rejected.push(...r.rejected);
-      out.conflicts.push({ path: p, kind: 'delete-vs-edit', winner: 'edit' }); continue;
+      out.conflicts.push({ path: p, kind: 'delete-vs-edit', winner: 'edit' }); return;
     }
     const aWins = a.hash > b.hash; const [win, lose] = aWins ? [A, B] : [B, A];
     const wc = (await win.get(project, p)).content; const lg = await lose.get(project, p); const lh = lg.hash;
     const cp = conflictName(p, lh);
-    await lose.put(project, p, wc, { ...o, baseRevision: lg.revision });
+    // The losing version is kept under its new name on both sides first: if anything fails here, nothing was replaced yet.
     for (const v of [win, lose]) { const c = (await v.list(project, { includeDeleted: true })).find((f) => f.path === cp); if (!c || c.deleted || c.hash !== lh) await v.put(project, cp, lg.content, { ...o, baseRevision: c ? c.revision : 0 }); }
+    await lose.put(project, p, wc, { ...o, baseRevision: lg.revision });
     (aWins ? out.sent : out.received).push(p);
     out.conflicts.push({ path: p, kind: 'edit-vs-edit', conflictPath: cp, winner: aWins ? 'A' : 'B' });
+  };
+  for (const p of d.conflict) { // one that is refused is reported and tried again next time; the others go on
+    try { await settle(p); } catch (e) { if (!e.status || e.status === 401) throw e; out.rejected.push({ path: p, code: e.code, error: e.message }); }
   }
   return out;
 }

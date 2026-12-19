@@ -99,6 +99,20 @@ const E = (s) => Buffer.from(s);
     assert(/!r\.startsWith\('projectfiles\/'\)/.test(fs.readFileSync(path.join(__dirname, '..', 'src', 'runner-client.js'), 'utf8')), 'runner --sync skips projectfiles/');
     ok('git cloud sync and runner --sync skip projectfiles/ (per-device encrypted index; syncPair is the device sync)');
 
+  // ---------- a failure at any step of settling a conflict hides no version ----------
+  for (const winner of ['A', 'B']) for (let failAt = 1; failAt <= 4; failAt++) {
+    const FA = path.join(T, 'fa' + winner + failAt); const FB = path.join(T, 'fb' + winner + failAt); const h = (x) => require('crypto').createHash('sha256').update(x).digest('hex');
+    const [hi, lo] = h('one') > h('two') ? ['one', 'two'] : ['two', 'one'];
+    pf.put(FA, 'p', 'f.md', Buffer.from(winner === 'A' ? hi : lo)); pf.put(FB, 'p', 'f.md', Buffer.from(winner === 'A' ? lo : hi));
+    let n = 0; const cut = (s) => ({ ...s, put: (...a) => { if (++n === failAt) throw new Error('connection lost'); return s.put(...a); } });
+    const visible = (v) => new Set(pf.list(v, 'p').map((f) => pf.get(v, 'p', f.path).content.toString()));
+    try { await pf.syncSides(cut(pf.localSide(FA)), cut(pf.localSide(FB)), 'p'); } catch (e) { assert.equal(e.message, 'connection lost'); }
+    assert.equal(new Set([...visible(FA), ...visible(FB)]).size, 2, `both versions are still visible (${winner} wins, step ${failAt} fails)`);
+    for (let i = 0; i < 3; i++) await pf.syncPair(FA, FB, 'p');
+    assert.equal(visible(FA).size, 2); assert.equal(visible(FB).size, 2);
+  }
+  ok('losing the connection at any step of a conflict hides no version, and the next sync finishes it');
+
     console.log(`\nprojectfiles-sync: ${passed} checks passed`);
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
 })().catch((e) => { console.error(e); process.exit(1); });
