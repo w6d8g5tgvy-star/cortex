@@ -117,7 +117,10 @@
       }));
       out.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = async () => {
         if (!confirm(`Make revision ${b.dataset.rs} the newest version of ${p}? Nothing is deleted: the current version stays in the history.`)) return;
-        try { const r = await call('/api/projectfiles/restore', { method: 'POST', body: { project: slug, path: p, revision: Number(b.dataset.rs) } }); toast(`Restored as revision ${r.revision}`); drawFiles(); } catch (e) { fail(e); }
+        try { const r = await call('/api/projectfiles/restore', { method: 'POST', body: { project: slug, path: p, revision: Number(b.dataset.rs), base_revision: h.revisions[0].revision } }); toast(`Restored as revision ${r.revision}`); drawFiles(); } catch (e) {
+          if (e.status !== 409) return fail(e);
+          toast(`Not restored: ${p} was changed while this history was open. Look at the newest version, then restore again if you still want to.`); history(slug, p, out);
+        }
       }));
     } catch (e) { fail(e); }
   }

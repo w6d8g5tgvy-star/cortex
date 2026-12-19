@@ -858,15 +858,15 @@ function buildTools(store) {
     // Shared project files (central, versioned, encrypted; see projectfiles.js). Text in/out; binary goes through the API.
     {
       name: 'project_file',
-      description: 'Shared project files with version history, so several agents and devices work on the same files. action: list | get (path, optional revision) | history (path) | put (path, content, base_revision: the revision you read; a stale one is refused as a CONFLICT instead of overwriting) | restore (path, revision). Secrets (.env, keys, tokens) are refused.',
-      inputSchema: { type: 'object', required: ['action', 'project'], properties: { action: str('list|get|history|put|restore', { enum: ['list', 'get', 'history', 'put', 'restore'] }), project: str('Project slug or title'), path: str('Relative file path, e.g. docs/plan.md'), content: str('New file content (put)'), base_revision: { type: 'integer', description: 'Revision your edit is based on (put on an existing file)' }, revision: { type: 'integer', description: 'Revision to read or restore' } } },
+      description: 'Shared project files with version history, so several agents and devices work on the same files. action: list | get (path, optional revision) | history (path) | put (path, content, base_revision: the revision you read; a stale one is refused as a CONFLICT instead of overwriting) | restore (path, revision, and base_revision: the newest revision you saw, so a newer edit by someone else is not replaced unseen). A conflict is reported with code CONFLICT and current_revision: read that revision, then decide. Secrets (.env, keys, tokens) are refused.',
+      inputSchema: { type: 'object', required: ['action', 'project'], properties: { action: str('list|get|history|put|restore', { enum: ['list', 'get', 'history', 'put', 'restore'] }), project: str('Project slug or title'), path: str('Relative file path, e.g. docs/plan.md'), content: str('New file content (put)'), base_revision: { type: 'integer', description: 'Revision your edit is based on (put on an existing file); for restore, the newest revision you saw' }, revision: { type: 'integer', description: 'Revision to read or restore' } } },
       run: (a, ctx) => {
         const pf = require('./projectfiles'); const slug = store.resolveProject(a.project); const who = ctx.agent || 'agent';
         if (a.action === 'list') return { files: pf.list(store.vault, slug), usage: pf.usage(store.vault, slug) };
         if (a.action === 'history') return { history: pf.history(store.vault, slug, a.path) };
         if (a.action === 'get') { const r = pf.get(store.vault, slug, a.path, { revision: a.revision }); const { content, ...meta } = r; const buf = Buffer.isBuffer(content) ? content : Buffer.from(content || ''); return { ...meta, content: buf.includes(0) ? '(binary file: ' + buf.length + ' bytes)' : buf.toString('utf8') }; }
         if (a.action === 'put') return pf.put(store.vault, slug, a.path, Buffer.from(String(a.content ?? ''), 'utf8'), { baseRevision: a.base_revision, author: who });
-        if (a.action === 'restore') return pf.restore(store.vault, slug, a.path, a.revision, { author: who });
+        if (a.action === 'restore') return pf.restore(store.vault, slug, a.path, a.revision, { author: who, baseRevision: a.base_revision });
         throw new Error('unknown action');
       },
     },
@@ -1119,7 +1119,9 @@ function createMcp(store) {
           const text = typeof out === 'string' ? out : JSON.stringify(require('./perf-cache').squeezeRows(out), (k, v) => (v === undefined ? undefined : v));
           return ok(id, { content: [{ type: 'text', text }], isError: false });
         } catch (e) {
-          return ok(id, { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
+          // Shared-file errors also say what happened in a form programs can read, so a conflict is not taken for bad input.
+          const coded = ['CONFLICT', 'NOT_FOUND', 'TOO_LARGE', 'QUOTA'].includes(e.code) ? { structuredContent: { error: { code: e.code, message: e.message, path: e.path, current_revision: e.currentRevision, base_revision: e.baseRevision } } } : {};
+          return ok(id, { content: [{ type: 'text', text: `Error: ${e.message}` }], ...coded, isError: true });
         }
       }
       default: return fail(id, -32601, `Method not found: ${method}`);

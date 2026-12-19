@@ -53,7 +53,11 @@ let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
     assert.equal(r.status, 200); assert.equal(r.json.revision, 4);
     assert.equal(pf.get(v, 'shop', 'notes/plan.md').content.toString(), '# v1\n');
     assert.equal((await call('POST', '/api/projectfiles/restore', { project: 'shop', path: 'notes/plan.md', revision: 99 })).status, 404);
-    ok('history and restore (restore = new revision)');
+    r = await call('POST', '/api/projectfiles/restore', { project: 'shop', path: 'notes/plan.md', revision: 2, base_revision: 3 }); // someone saved revision 4 meanwhile
+    assert.equal(r.status, 409); assert.equal(r.json.code, 'CONFLICT'); assert.equal(r.json.currentRevision, 4); assert.equal(pf.get(v, 'shop', 'notes/plan.md').revision, 4, 'nothing was replaced');
+    const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'collab-ui.js'), 'utf8');
+    assert.match(uiSrc, /base_revision: h\.revisions\[0\]\.revision/, 'the page says which version it was showing');
+    ok('history and restore (restore = new revision; refused when a newer version appeared meanwhile)');
 
     r = await call('GET', '/api/projectfiles/get?project=shop&path=notes/plan.md&revision=2');
     assert.equal(r.status, 200); assert.equal(r.buf.toString(), '# v2\n');

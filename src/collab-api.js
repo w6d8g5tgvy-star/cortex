@@ -78,7 +78,7 @@ async function handle(req, res, ctx) {
         }
       }
       if (sub === '/restore' && m === 'POST') {
-        const r = pf.restore(vault, slug, body.path, Number(body.revision), { author });
+        const r = pf.restore(vault, slug, body.path, Number(body.revision), { author, baseRevision: body.base_revision == null ? undefined : Number(body.base_revision) });
         note(ctx, { agent: author, action: 'projectfiles.restore', summary: `Shared file ${r.path} restored from revision ${body.revision}`, project: slug });
         return send(res, 200, r);
       }
@@ -108,7 +108,7 @@ async function handle(req, res, ctx) {
     return send(res, 404, { error: 'Unknown route' });
   } catch (e) {
     const status = e.status || (/unknown workspace/.test(e.message) ? 404 : 500);
-    return send(res, status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
+    return send(res, status, { error: e.message, ...(e.code ? { code: e.code } : {}), ...(e.code === 'CONFLICT' ? { path: e.path, currentRevision: e.currentRevision, baseRevision: e.baseRevision } : {}) });
   }
 }
 

@@ -163,6 +163,8 @@ try {
   throwsCode(() => pf.restore(D, DP, 'a.txt', 3), 'NOT_FOUND'); // a deletion is not restorable content
   pf.remove(D, DP, 'a.txt', { baseRevision: 4 }); // re-creating a deleted path needs no baseRevision, a stale one still conflicts
   assert.equal(pf.put(D, DP, 'a.txt', Buffer.from('reborn')).revision, 6);
+  const revsBefore = pf.history(D, DP, 'a.txt').length; const cr = pf.get(D, DP, 'a.txt').revision;
+  throwsCode(() => pf.restore(D, DP, 'a.txt', 1, { baseRevision: cr - 1 }), 'CONFLICT'); assert.equal(pf.history(D, DP, 'a.txt').length, revsBefore, 'a refused restore changes nothing');
   ok('remove writes a tombstone: history keeps it, get is NOT_FOUND, old revision readable, restore undeletes, list hides it, same CONFLICT rules');
 
   // ---------- prune / garbage collection ----------

@@ -57,6 +57,14 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=test', '-c',
     assert.strictEqual(r.data.content, 'alpha edit');
     r = await call('project_file', { action: 'history', project: 'shop', path: 'docs/plan.md' });
     assert.strictEqual(r.data.history.length, 2);
+    const rawCall = async (args) => (await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'project_file', arguments: args } }, { agent: 'claude-code', id: 'sess-beta', transport: 'stdio' })).result;
+    let w = await rawCall({ action: 'put', project: 'shop', path: 'docs/plan.md', content: 'stale', base_revision: 1 });
+    assert.strictEqual(w.isError, true); assert.strictEqual(w.structuredContent.error.code, 'CONFLICT'); assert.strictEqual(w.structuredContent.error.current_revision, 2); assert.strictEqual(w.structuredContent.error.base_revision, 1);
+    w = await rawCall({ action: 'restore', project: 'shop', path: 'docs/plan.md', revision: 1, base_revision: 1 });
+    assert.strictEqual(w.structuredContent.error.code, 'CONFLICT', 'a restore from an outdated view is refused');
+    w = await rawCall({ action: 'get', project: 'shop', path: 'docs/plan.md' }); assert.strictEqual(JSON.parse(w.content[0].text).content, 'alpha edit', 'the newer edit is still there');
+    w = await rawCall({ action: 'get', project: 'shop', path: 'nope.md' }); assert.strictEqual(w.structuredContent.error.code, 'NOT_FOUND');
+    w = await rawCall({ action: 'wat', project: 'shop' }); assert.strictEqual(w.isError, true); assert.strictEqual(w.structuredContent, undefined, 'other errors are unchanged');
     r = await call('project_file', { action: 'put', project: 'shop', path: '.env', content: 'X=1' });
     assert(r.err, '.env refused');
     r = await call('project_file', { action: 'put', project: 'shop', path: '../escape.txt', content: 'x' });
