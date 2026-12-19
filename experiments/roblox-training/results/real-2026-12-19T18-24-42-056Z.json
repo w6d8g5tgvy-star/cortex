@@ -1,0 +1,96 @@
+{
+  "run": 8,
+  "started": "2026-12-19T18-24-42-056Z",
+  "finished": "2026-12-19T18:25:03.856Z",
+  "commit": "700ad48",
+  "fixture_sha256": "d9bb784ee7422afb",
+  "sealed_sha256": "709479e6292ae46e",
+  "protocol": "p20261219",
+  "arm": "B-fresh",
+  "fake": false,
+  "model": "sonnet",
+  "context": "cortex",
+  "fresh_vault": true,
+  "label": "p20261219-B-fresh-2",
+  "vault": "C:\\Users\\sheri\\AppData\\Local\\Temp\\rt-proto-p20261219-B-fresh-2",
+  "max_repairs": 1,
+  "state": "blocked",
+  "metrics": {
+    "steps": 5,
+    "verified": 0,
+    "first_try_passes": 0,
+    "attempts": 2,
+    "repairs": 1,
+    "cost_usd": 0,
+    "minutes": 0.2,
+    "interventions": 1
+  },
+  "steps": [
+    {
+      "step": "checkpoints",
+      "state": "failed",
+      "first_try_pass": false,
+      "attempts": 2,
+      "repairs": 1,
+      "cost_usd": 0,
+      "minutes": 0.2,
+      "pitfalls_served": 0,
+      "conventions_served": 0,
+      "sealed": null
+    },
+    {
+      "step": "score",
+      "state": "pending",
+      "attempts": 0,
+      "repairs": 0,
+      "cost_usd": 0,
+      "minutes": 0,
+      "sealed": null
+    },
+    {
+      "step": "round",
+      "state": "pending",
+      "attempts": 0,
+      "repairs": 0,
+      "cost_usd": 0,
+      "minutes": 0,
+      "sealed": null
+    },
+    {
+      "step": "leaderboard",
+      "state": "pending",
+      "attempts": 0,
+      "repairs": 0,
+      "cost_usd": 0,
+      "minutes": 0,
+      "sealed": null
+    },
+    {
+      "step": "gameloop",
+      "state": "pending",
+      "attempts": 0,
+      "repairs": 0,
+      "cost_usd": 0,
+      "minutes": 0,
+      "sealed": null
+    }
+  ],
+  "sealed": {
+    "passed": 0,
+    "total": 29
+  },
+  "leak_check": {
+    "sealed_names_in_vault": 0,
+    "hits": []
+  },
+  "failures": [
+    {
+      "step": "checkpoints",
+      "gist": "0 checks, 2 failed | FAIL checkpoints: error: <path>:5: not implemented | FAIL checkpoints (held-out): error: <path>:5: not implemented"
+    },
+    {
+      "step": "checkpoints",
+      "gist": "0 checks, 2 failed | FAIL checkpoints: error: <path>:5: not implemented | FAIL checkpoints (held-out): error: <path>:5: not implemented"
+    }
+  ]
+}

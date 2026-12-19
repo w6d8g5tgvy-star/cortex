@@ -1,0 +1,180 @@
+{
+  "generated": "2026-12-19T18:32:38.416Z",
+  "protocol": "p20261219",
+  "fake": false,
+  "sources": {
+    "game.js": "d9bb784ee7422afb5e2d93802adce8db1f7079567624dc0ac2f16994476d6cd2",
+    "sealed.js": "709479e6292ae46e00f236fe223b546e6ef26ad6699e151f590691e9e0f86636",
+    "train.js": "13eb54938e85b0c09fea1935f71b77346ec082b383b5ab991b1982bbcbe772b8",
+    "protocol.js": "799fb4025d361c13e9743b27e41edcef2f21179180ec604809aea31477ac882d"
+  },
+  "comparison_fixture": "d9bb784ee7422afb",
+  "runs": [
+    {
+      "file": "real-2026-12-19T18-23-05-845Z.json",
+      "sha256": "8c26cbfec11c9e67eb049e91d2769d6c8409709f3bf31a03580e34cfdc569e1c",
+      "run": 4,
+      "arm": "A-plain",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-23-29-926Z.json",
+      "sha256": "f40a4a34eafdf1315d41656c1f1d9e43f256899cdcc05801fa8d64d2b2d4b112",
+      "run": 5,
+      "arm": "B-fresh",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-23-54-072Z.json",
+      "sha256": "80fd245dd694fc923918ea521362c33be70eedccad841b914f4bb2882c066b58",
+      "run": 6,
+      "arm": "C-kept",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-24-17-930Z.json",
+      "sha256": "f234e6c75c98eec409267658d1c63ac1035cce03440f9bc0daa14c08221fdbe4",
+      "run": 7,
+      "arm": "A-plain",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-24-42-056Z.json",
+      "sha256": "4054b487594086f79471af50500b73e99cfa415f7c6c630fbaf51616297bd219",
+      "run": 8,
+      "arm": "B-fresh",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-25-06-242Z.json",
+      "sha256": "b96eba3eecb47bf8ac95775d8f6b6daff67061562590ecbd5106553343a0738c",
+      "run": 9,
+      "arm": "C-kept",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-25-30-386Z.json",
+      "sha256": "968fb29b674451bb4838816a064e44b0dc841e4ae8aff50a51901e4710319253",
+      "run": 10,
+      "arm": "A-plain",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-25-55-030Z.json",
+      "sha256": "65447bc2ba0e90f2ccf694f4cab4bb90d237b2af8d3238e2206a010536a997e4",
+      "run": 11,
+      "arm": "B-fresh",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    },
+    {
+      "file": "real-2026-12-19T18-26-19-098Z.json",
+      "sha256": "d389ebe0185c6e7d29e20cbd23e1f1a25b99e10e54093c13dad5a22d5da72274",
+      "run": 12,
+      "arm": "C-kept",
+      "commit": "700ad48",
+      "fixture_sha256": "d9bb784ee7422afb",
+      "sealed_sha256": "709479e6292ae46e",
+      "excluded": "invalid: no agent ran (cost 0)"
+    }
+  ],
+  "by_arm": {
+    "A-plain": {
+      "runs": 0,
+      "excluded": 3,
+      "first_try": {
+        "values": [],
+        "mean": null
+      },
+      "repairs": {
+        "values": [],
+        "mean": null
+      },
+      "cost_usd": {
+        "values": [],
+        "mean": null
+      },
+      "sealed_rate": {
+        "values": [],
+        "mean": null
+      }
+    },
+    "B-fresh": {
+      "runs": 0,
+      "excluded": 3,
+      "first_try": {
+        "values": [],
+        "mean": null
+      },
+      "repairs": {
+        "values": [],
+        "mean": null
+      },
+      "cost_usd": {
+        "values": [],
+        "mean": null
+      },
+      "sealed_rate": {
+        "values": [],
+        "mean": null
+      }
+    },
+    "C-kept": {
+      "runs": 0,
+      "excluded": 3,
+      "first_try": {
+        "values": [],
+        "mean": null
+      },
+      "repairs": {
+        "values": [],
+        "mean": null
+      },
+      "cost_usd": {
+        "values": [],
+        "mean": null
+      },
+      "sealed_rate": {
+        "values": [],
+        "mean": null
+      }
+    }
+  },
+  "verdict": {
+    "answer": "incomplete",
+    "valid_runs": {
+      "A-plain": 0,
+      "B-fresh": 0,
+      "C-kept": 0
+    },
+    "need_per_arm": 3
+  },
+  "notes": [
+    "Costs are Claude Code estimates on the user's existing subscription, not charges.",
+    "sealed_* = checks no worker or Cortex memory ever saw; scored on each verified step's final code. Runs before the sealed set existed have no sealed score.",
+    "Runs with different fixtures are exported but excluded from by_arm; n per arm is small, so read means as descriptive only."
+  ]
+}
