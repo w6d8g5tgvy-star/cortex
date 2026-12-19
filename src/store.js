@@ -21,6 +21,8 @@ const PROJ_ORDER = { active: 0, paused: 1, done: 2, archived: 3 };
 const now = () => new Date().toISOString();
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+/** A file always ends with a line break. When that is the only difference, keep the text as it was written: reading it again is not an edit. */
+const asWritten = (known, body) => (typeof known === 'string' && known && !known.endsWith('\n') && body === known + '\n' ? known : body);
 const firstH1 = (body) => { const m = String(body).match(/^#\s+(.+)$/m); return m ? m[1].trim() : null; };
 const asArray = (v) => {
   if (v === undefined || v === null || v === '') return [];
@@ -146,7 +148,7 @@ class Store extends EventEmitter {
       if (cur && cur.mtime === st.mtimeMs && cur.size === st.size) continue;
       try {
         const { meta, body } = parse(fs.readFileSync(f, 'utf8'));
-        const rec = { id, kind: this.kindOf(id), slug: path.basename(id), meta, body, mtime: st.mtimeMs, size: st.size, ctime: st.birthtimeMs || st.mtimeMs };
+        const rec = { id, kind: this.kindOf(id), slug: path.basename(id), meta, body: asWritten(cur && cur.body, body), mtime: st.mtimeMs, size: st.size, ctime: st.birthtimeMs || st.mtimeMs };
         if (rec.kind === 'note' && !meta.project) {
           const m = id.match(/^notes\/([^/]+)\/[^/]+$/);
           if (m && fs.existsSync(this.fileOf('projects/' + m[1]))) meta.project = m[1]; // a file dropped into a project folder belongs to it
@@ -381,7 +383,7 @@ class Store extends EventEmitter {
     if (!force && st.mtimeMs === rec.mtime && st.size === rec.size) return rec;
     try {
       const { meta, body } = parse(fs.readFileSync(this.fileOf(rec.id), 'utf8'));
-      const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body, mtime: st.mtimeMs, size: st.size };
+      const next = { ...rec, meta: { ...meta, ...(rec.meta.project && !meta.project ? { project: rec.meta.project } : {}) }, body: asWritten(rec.body, body), mtime: st.mtimeMs, size: st.size };
       this.index(next);
       this.items.set(rec.id, next);
       return next;
@@ -414,8 +416,11 @@ class Store extends EventEmitter {
     }
     if (patch.body !== undefined && patch.body !== null) rec.body = String(patch.body);
     if (patch.append) {
-      const cur = String(rec.body).replace(/\s+$/, '');
-      rec.body = (cur ? cur + '\n\n' : '') + String(patch.append) + '\n';
+      // Nothing already in the text is removed (two spaces at the end of a line are a Markdown line break): only the
+      // line breaks still missing for one empty line in between are added.
+      const cur = String(rec.body); const add = String(patch.append);
+      const gap = /\n\r?\n$/.test(cur) ? '' : /\n$/.test(cur) ? '\n' : '\n\n';
+      rec.body = (cur.trim() ? cur + gap : '') + add + (add.endsWith('\n') ? '' : '\n');
     }
     const prevStatus = rec.meta.status;
     for (const [k, v] of Object.entries(this.clean(rec.kind, patch))) {
