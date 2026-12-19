@@ -142,13 +142,16 @@ async function train() {
     sealed[id] = c.status === 0 ? sealedScore(co, id) : { error: String(c.stderr).slice(-200) };
   }
   const leaks = leakScan(VAULT);
+  // A worker that could not run at all (signed out, usage limit) makes the run worthless as a measurement.
+  const blocked = GR.list(VAULT).filter((r) => r.plan === plan.id).flatMap((r) => r.attempts).find((a) => a.cannotRun);
+  const invalid = [slept ? `computer slept ~${Math.round(slept / 60000)} min during this run` : '', blocked ? `agent could not run (${blocked.cannotRun}): ${blocked.error}` : ''].filter(Boolean).join('; ') || undefined;
   const result = {
     run: previous + 1, started: runId, finished: new Date().toISOString(), commit: spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(),
     ...fingerprints(), protocol: arg('protocol'), arm: arg('arm'), from_snapshot: arg('from-snapshot') ? path.basename(arg('from-snapshot')) : undefined,
     fake: FAKE, model: MODEL, context: CONTEXT, fresh_vault: flag('fresh'), label: arg('label'), vault: VAULT, max_repairs: MAX_REPAIRS,
-    invalid: slept ? `computer slept ~${Math.round(slept / 60000)} min during this run` : undefined,
+    invalid, agent_could_not_run: blocked ? blocked.cannotRun : undefined,
     state: rep.state, metrics: rep.metrics, steps: rep.steps.map((s) => ({ step: ORDER[s.n - 1], state: s.state, first_try_pass: s.first_try_pass, attempts: s.attempts, repairs: s.repairs, cost_usd: s.cost_usd, minutes: s.minutes, pitfalls_served: s.pitfalls_served, conventions_served: s.conventions_served, sealed: sealed[ORDER[s.n - 1]] })),
-    sealed: (() => { const v = Object.values(sealed).filter(Boolean); return { passed: v.reduce((n, x) => n + (x.passed || 0), 0), total: ORDER.reduce((n, id) => n + SEALED.total(id), 0) }; })(),
+    sealed: invalid ? null : (() => { const v = Object.values(sealed).filter(Boolean); return { passed: v.reduce((n, x) => n + (x.passed || 0), 0), total: ORDER.reduce((n, id) => n + SEALED.total(id), 0) }; })(),
     leak_check: { sealed_names_in_vault: leaks.length, hits: leaks.slice(0, 20) },
     failures: GR.list(VAULT).filter((r) => r.plan === plan.id).flatMap((r) => r.attempts.filter((a) => a.eval && a.eval.verdict === 'fail').map((a) => ({ step: r.profile.name, gist: GR.failureGist(a.eval.tests.tail) }))),
   };
@@ -156,7 +159,7 @@ async function train() {
   const f = path.join(dir, `${FAKE ? 'fake' : 'real'}-${runId}.json`); fs.writeFileSync(f, JSON.stringify(result, null, 2));
   console.log(`\n${rep.state}: ${rep.metrics.verified}/${rep.metrics.steps} steps verified, ${rep.metrics.first_try_passes} first try, ${rep.metrics.repairs} repairs, $${rep.metrics.cost_usd}, ${rep.metrics.minutes} min`);
   for (const s of result.steps) console.log(`  ${s.step.padEnd(12)} ${String(s.state).padEnd(9)} first try ${s.first_try_pass ? 'yes' : 'no '}  repairs ${s.repairs}  pitfalls served ${s.pitfalls_served ?? 0}  rules served ${s.conventions_served ?? 0}  sealed ${s.sealed ? s.sealed.passed + '/' + s.sealed.total : '-'}`);
-  console.log(`sealed checks ${result.sealed.passed}/${result.sealed.total}; leak check: ${result.leak_check.sealed_names_in_vault} sealed names in the vault`);
+  console.log(`sealed checks ${result.sealed ? `${result.sealed.passed}/${result.sealed.total}` : 'not scored (invalid run)'}; leak check: ${result.leak_check.sealed_names_in_vault} sealed names in the vault`);
   console.log('Saved', path.relative(ROOT, f));
   if (arg('from-snapshot') && !arg('vault')) fs.rmSync(VAULT, { recursive: true, force: true }); // the throwaway copy; the snapshot itself is untouched
   try { for (const w of require(path.join(ROOT, 'src', 'workspaces')).list(repo)) require(path.join(ROOT, 'src', 'workspaces')).close(repo, w, { force: true, removeBranch: true }); } catch { /* best effort */ }
@@ -181,6 +184,7 @@ if (require.main === module && flag('history')) {
     console.log('Fixture self-check passed.');
     if (flag('selfcheck')) return;
     const r = await train();
+    if (r && r.agent_could_not_run) { console.error('INVALID: ' + r.invalid); process.exitCode = 3; return; } // 3: stop the protocol, the next run would fail too
     if (r && r.leak_check.sealed_names_in_vault) { console.error('LEAK: sealed case names found in the training vault; this run is invalid as a sealed measurement'); process.exitCode = 1; }
   })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => setTimeout(() => process.exit(process.exitCode || 0), 300));
 }

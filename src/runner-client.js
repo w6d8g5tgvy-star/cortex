@@ -219,8 +219,8 @@ async function runOne(conf, job, runner, sessions, log) {
     await new Promise((r) => setTimeout(r, 3000));
     if (Date.now() - lastSave > 120000) { lastSave = Date.now(); checkpointJob(conf, ws, cwd, 'while the agent works', log); }
     const s = sessions.get(runner.vault, run.id) || {};
-    const finished = s.status && s.status !== 'working';
-    const status = finished ? (s.status === 'error' ? 'error' : 'done') : 'running';
+    const status = require('./session-job-status').jobStatus(s.status);
+    const finished = status !== 'running';
     let resp = {};
     try { resp = await call(conf, '/api/runner/update', { id: job.id, status, step: s.step, result: finished ? s.result : undefined, cost_usd: s.cost_usd }); } catch (e) { log(`  (could not report: ${e.message})`); }
     if (resp.stop && !finished) { runner.stop(run.id); try { await call(conf, '/api/runner/update', { id: job.id, status: 'stopped', step: 'Stopped by you' }); } catch { /* reported next time */ } log(`■ ${job.id} stopped`); return; }

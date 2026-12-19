@@ -98,6 +98,28 @@ try {
   assert.strictEqual(GR.report(r).metrics.repairs, 1);
   ok('editing protected tests is caught, reverted and failed; one bounded repair then passes');
 
+  // 2b. an agent that could not run at all (signed out, usage limit): no test verdict, no repair, no false lesson
+  const signedOut = 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again';
+  assert.strictEqual(GR.cannotRun(signedOut), 'not signed in'); assert.strictEqual(GR.cannotRun("You've hit your session limit · resets 3pm"), 'usage limit');
+  for (const t of ['exited with code 1', 'Stopped: time limit reached (30 minutes)', 'The login test failed', '']) assert.strictEqual(GR.cannotRun(t), null, t);
+  const before = require('../src/intel').failures.all(vault).length;
+  r = GR.create(vault, { goal: 'Implement add(a, b) signed out', project: 'calc', profile: 'unit', needsApproval: false, maxRepairs: 1 });
+  const out = fakeRunner(['nothing']);
+  for (let i = 0; i < 6 && !GR.TERMINAL.includes(GR.get(vault, r.id).state); i++) GR.step(store, out, GR.get(vault, r.id), { sessionOf: () => ({ status: 'error', step: signedOut }) });
+  r = GR.get(vault, r.id);
+  assert.strictEqual(r.state, 'escalated'); assert.strictEqual(r.attempts.length, 1, 'the repair is not spent'); assert.ok(!r.attempts[0].eval);
+  assert.ok(/could not run \(not signed in\)/.test(r.log[r.log.length - 1].text || JSON.stringify(r.log)));
+  assert.strictEqual(GR.report(r).attempts[0].could_not_run, 'not signed in');
+  assert.strictEqual(require('../src/intel').failures.all(vault).length, before, 'nothing false is learned');
+  // signed out during the repair: the tested first attempt stays evidence, the repair is not graded
+  r = GR.create(vault, { goal: 'Implement add(a, b) expires midway', project: 'calc', profile: 'unit', needsApproval: false, maxRepairs: 2 });
+  const mid = fakeRunner(['hardcode']);
+  for (let i = 0; i < 8 && !GR.TERMINAL.includes(GR.get(vault, r.id).state); i++) GR.step(store, mid, GR.get(vault, r.id), { sessionOf: (id) => (id === 'run-1' ? { status: 'done', cost_usd: 0.01, step: 'I fixed the "not logged in" message' } : { status: 'error', step: signedOut }) });
+  r = GR.get(vault, r.id);
+  assert.deepStrictEqual(r.attempts.map((a) => (a.eval ? a.eval.verdict : a.cannotRun)), ['fail', 'not signed in'], 'a finished agent that only mentions signing in is graded normally');
+  assert.ok(r.learned, 'the real failure is still learned from'); assert.strictEqual(r.state, 'escalated');
+  ok('a signed-out or out-of-quota agent stops the run at once and asks the user; it is not graded and teaches nothing');
+
   // 3. hardcoding passes the visible test but not the held-out one → escalated, no endless retries
   r = GR.create(vault, { goal: 'Implement add(a, b) v3', project: 'calc', profile: 'unit', needsApproval: false, maxRepairs: 2 });
   const hc = fakeRunner(['hardcode']);

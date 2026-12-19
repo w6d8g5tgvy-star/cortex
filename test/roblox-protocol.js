@@ -66,12 +66,30 @@ try {
   const ex = Object.fromEntries(x.manifest.runs.map((r) => [r.file, r.excluded]));
   assert.strictEqual(ex['real-1.json'], null); assert.strictEqual(ex['real-2.json'], null);
   assert.ok(/leaked/.test(ex['real-3.json'])); assert.ok(/different fixture \(f0\)/.test(ex['real-4.json']));
-  assert.deepStrictEqual(Object.keys(x.manifest.by_arm).sort(), ['A-plain', 'C-kept']);
+  assert.deepStrictEqual(Object.entries(x.manifest.by_arm).map(([k, v]) => [k, v.runs, v.excluded]).sort(), [['A-plain', 1, 0], ['B-fresh', 0, 1], ['C-kept', 1, 1]]);
+  assert.strictEqual(x.manifest.by_arm['B-fresh'].first_try.mean, null); assert.strictEqual(x.manifest.verdict.answer, 'incomplete');
   assert.strictEqual(x.manifest.by_arm['C-kept'].runs, 1); assert.strictEqual(x.manifest.by_arm['A-plain'].sealed_rate.mean, +(10 / 29).toFixed(3));
   assert.ok(x.manifest.runs.every((r) => /^[0-9a-f]{64}$/.test(r.sha256)) && /^[0-9a-f]{64}$/.test(x.manifest.sources['sealed.js']));
   assert.ok(fs.readFileSync(path.join(root, 'out', 'rows.csv'), 'utf8').split('\n')[0].includes('sealed_passed'));
   const c = P.check('p1', { dir: res });
   assert.ok(c.problems.some((p) => /differ in fixture_sha256/.test(p)) && c.problems.some((p) => /leaked/.test(p)));
+  // a run whose agent never worked is not a zero score
+  fs.writeFileSync(path.join(res, 'real-5.json'), JSON.stringify({ ...run(5, { arm: 'A-plain', ft: 0, sp: 0 }), protocol: 'p2', fake: false, metrics: { first_try_passes: 0, repairs: 1, cost_usd: 0 } }));
+  fs.writeFileSync(path.join(res, 'real-6.json'), JSON.stringify({ ...run(6, { arm: 'C-kept', ft: 0, sp: 0 }), protocol: 'p2', fake: false, invalid: 'agent could not run (not signed in): x' }));
+  const y = E.exportRuns({ dir: res, protocol: 'p2', outDir: path.join(root, 'out2') });
+  assert.ok(y.manifest.runs.every((r) => /^invalid: /.test(r.excluded))); for (const a of ['A-plain', 'C-kept']) { assert.strictEqual(y.manifest.by_arm[a].runs, 0); assert.strictEqual(y.manifest.by_arm[a].excluded, 1); assert.strictEqual(y.manifest.by_arm[a].first_try.mean, null, 'no valid run: no mean, not 0'); }
+  assert.strictEqual(E.notMeasured({ fake: false, metrics: { cost_usd: 0.9, first_try_passes: 0 } }), '', 'a real run that failed everything is a real zero');
+  assert.strictEqual(P.check('p2', { dir: res }).problems.filter((p) => /invalid/.test(p)).length, 2);
+  ok('runs where no agent worked (signed out) are excluded with a reason, never counted as zero scores');
+  const V = (arm, ft, sp, more) => ({ arm, commit: 'c', fixture_sha256: 'f', sealed_sha256: 's', model: 'm', metrics: { first_try_passes: ft }, sealed: { passed: sp, total: 29 }, ...more });
+  const nine = [...[0, 2, 2].map((f) => V('A-plain', f, 20)), ...[2, 3, 3].map((f) => V('B-fresh', f, 20)), ...[3, 5, 5].map((f) => V('C-kept', f, 29))];
+  const v = E.verdict(nine); assert.deepStrictEqual(v['C-kept vs A-plain'], { first_try: 'better', sealed: 'better' });
+  assert.deepStrictEqual(v['B-fresh vs A-plain'], { first_try: 'better', sealed: 'no clear difference' });
+  assert.strictEqual(E.verdict([...nine.slice(0, 8), V('C-kept', 1, 29)])['C-kept vs A-plain'].first_try, 'no clear difference', 'one bad run overlaps the other arm');
+  assert.strictEqual(E.verdict(nine.slice(1)).answer, 'incomplete'); assert.strictEqual(E.verdict([...nine.slice(1), V('A-plain', 0, 0, { commit: 'other' })]).answer, 'not comparable');
+  const dup = path.join(root, 'dup'); fs.mkdirSync(dup); for (const f of ['real-1.json', 'real-1b.json']) fs.writeFileSync(path.join(dup, f), JSON.stringify({ ...run(1, { arm: 'A-plain', ft: 0, sp: 0 }), started: 't1' }));
+  const dx = E.exportRuns({ dir: dup, protocol: 'p1', outDir: path.join(root, 'out3') }); assert.strictEqual(dx.manifest.by_arm['A-plain'].runs, 1); assert.strictEqual(dx.manifest.by_arm['A-plain'].first_try.mean, 0, 'a valid zero stays zero');
+  ok('the win rule fixed in advance is applied per run; incomplete, mixed or duplicate results give no false answer');
   ok('export hashes every result, keeps excluded runs with a reason (leak, other fixture), and check() flags them');
 
   console.log(`\n${n} protocol checks passed`);

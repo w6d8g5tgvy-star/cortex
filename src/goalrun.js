@@ -163,6 +163,14 @@ function cancel(vault, id, { by = 'you', runner } = {}) {
   return save(vault, r);
 }
 
+/** Why an agent run ended without being able to work at all, or null when it is an ordinary failure. */
+function cannotRun(text) {
+  const t = String(text || '');
+  if (/failed to authenticate|authentication[_ ](failed|error)|not (logged|signed) in|claude auth login|please run \/login|invalid (api key|authentication)|oauth token (has )?expired/i.test(t)) return 'not signed in';
+  if (/hit your (\S+ ){0,3}limit|(usage|session|weekly|5-hour) limit (reached|exceeded)|out of (extra )?usage/i.test(t)) return 'usage limit';
+  return null;
+}
+
 function finish(r, state, msg) { r.state = state; r.finished = new Date().toISOString(); log(r, msg); }
 
 /** One step for one run. `runner` = AgentRunner ({launch, running, stop}); `sessionOf(id)` returns {status, cost_usd}. */
@@ -201,6 +209,10 @@ function step(store, runner, r, { sessionOf } = {}) {
     a.finished = new Date().toISOString(); a.cost_usd = Number(s.cost_usd || s.cost || 0) || 0; a.agentStatus = s.status || 'gone';
     if (s.usage) a.tokens = { input: s.usage.input || 0, output: s.usage.output || 0, cached_input: s.usage.cachedInput || 0 }; // token accounting for reviewers
     if (s.model) a.model = s.model; if (s.turns) a.turns = s.turns;
+    // The agent never got to work (signed out, usage limit): that says nothing about the goal. Testing the untouched
+    // code would record a false failure as a lesson and spend the repair on the same error, so ask the user instead.
+    const why = s.status === 'error' ? cannotRun(s.step) : null;
+    if (why) { a.cannotRun = why; a.error = String(s.step || '').slice(0, 200); finish(r, 'escalated', `The agent could not run (${why}): ${a.error}`); r.interventions++; learn(vault, r); return save(vault, r); } // learn: only from earlier attempts that really were tested
     r.state = 'evaluating'; save(vault, r);
   }
 
@@ -287,11 +299,11 @@ function report(r) {
     test_profile: { name: r.profile.name, command: r.profile.command.join(' '), protected: r.profile.protect, hidden_tests: !!r.profile.hidden },
     branch: r.branch, base: r.base,
     baseline: r.baseline ? { tests_pass: r.baseline.ok, exit: r.baseline.code } : undefined,
-    attempts: r.attempts.map((a, i) => ({ n: i + 1, repair: !!a.repair, job: a.job, agent_status: a.agentStatus, cost_usd: a.cost_usd, tokens: a.tokens, model: a.model, turns: a.turns, verdict: a.eval ? a.eval.verdict : undefined, context: a.context ? { mode: a.context.mode, tokens: a.context.tokens, lessons: a.context.lessons, pitfalls: (a.context.pitfalls || []).length, notes: (a.context.notes || []).length, conventions: (a.context.conventions || []).length } : undefined, reasons: a.eval ? a.eval.reasons : undefined, tests: a.eval ? { pass: a.eval.tests.ok, exit: a.eval.tests.code, ms: a.eval.tests.ms, hidden: !!a.eval.tests.hidden, output_tail: a.eval.tests.tail.slice(-800) } : undefined, tamper: a.eval ? a.eval.tamper : undefined, changed: a.eval ? a.eval.diff : undefined })),
+    attempts: r.attempts.map((a, i) => ({ n: i + 1, repair: !!a.repair, job: a.job, agent_status: a.agentStatus, could_not_run: a.cannotRun, cost_usd: a.cost_usd, tokens: a.tokens, model: a.model, turns: a.turns, verdict: a.eval ? a.eval.verdict : undefined, context: a.context ? { mode: a.context.mode, tokens: a.context.tokens, lessons: a.context.lessons, pitfalls: (a.context.pitfalls || []).length, notes: (a.context.notes || []).length, conventions: (a.context.conventions || []).length } : undefined, reasons: a.eval ? a.eval.reasons : undefined, tests: a.eval ? { pass: a.eval.tests.ok, exit: a.eval.tests.code, ms: a.eval.tests.ms, hidden: !!a.eval.tests.hidden, output_tail: a.eval.tests.tail.slice(-800) } : undefined, tamper: a.eval ? a.eval.tamper : undefined, changed: a.eval ? a.eval.diff : undefined })),
     metrics: { attempts: r.attempts.length, repairs: Math.max(0, r.attempts.length - 1), minutes: Math.round((end - Date.parse(r.created)) / 6000) / 10, cost_usd: Math.round(cost * 10000) / 10000, interventions: r.interventions, verified: r.state === 'verified' },
     evidence_kind: 'objective: the evaluator ran the approved test command itself in the worker\'s worktree; the worker\'s own claims are not used',
     log: (r.log || []).slice(-15),
   };
 }
 
-module.exports = { create, get, list, approve, reject, cancel, step, pass, startLoop, report, profiles, setProfiles, evaluate, runTests, workerPrompt, failureGist, learn, MAX_REPAIRS, TERMINAL, STATES };
+module.exports = { create, get, list, approve, reject, cancel, step, pass, startLoop, report, profiles, setProfiles, evaluate, runTests, workerPrompt, failureGist, cannotRun, learn, MAX_REPAIRS, TERMINAL, STATES };

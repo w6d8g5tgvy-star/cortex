@@ -100,6 +100,7 @@ function report(vault, deviceId, id, { status, step, result, cost_usd, error }) 
   if (!j || j.device !== deviceId) throw new Error('Job not found');
   if (!['running', 'done', 'error', 'stopped'].includes(status || 'running')) throw new Error('Invalid status');
   if (!['running'].includes(j.status)) return j; // already finished or cancelled
+  status = require('./session-job-status').jobStatus(status, j); // ended after a stop request: stopped
   return patch(vault, id, { status: status || 'running', step: String(step || j.step || '').slice(0, 300), ...(result !== undefined ? { result: String(result).slice(0, 4000) } : {}), ...(cost_usd !== undefined ? { cost_usd: Number(cost_usd) || 0 } : {}), ...(error ? { error: String(error).slice(0, 500) } : {}), heartbeatAt: new Date().toISOString(), ...(status && status !== 'running' ? { finishedAt: new Date().toISOString() } : {}) });
 }
 

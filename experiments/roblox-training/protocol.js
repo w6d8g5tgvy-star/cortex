@@ -47,13 +47,19 @@ function dirtyTree() {
   return r.status === 0 ? r.stdout.trim() : 'git status failed';
 }
 
+/** Is the claude command signed in? (The desktop app's sign-in does not count: the workers use the command.) */
+function signedIn() {
+  const r = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', windowsHide: true });
+  try { return JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))).loggedIn !== false; } catch { return true; } // older CLI: let the first run tell
+}
+
 /** Results of one protocol, and whether they are comparable (same fixture, sealed set, commit; no leaks). */
 function check(id, { fake = false, dir = path.join(__dirname, 'results') } = {}) {
   const rows = fs.readdirSync(dir).filter((f) => f.startsWith(fake ? 'fake-' : 'real-')).map((f) => ({ f, r: JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) })).filter((x) => x.r.protocol === id);
   const uniq = (k) => [...new Set(rows.map((x) => x.r[k]))];
   const problems = [];
   for (const k of ['fixture_sha256', 'sealed_sha256', 'commit', 'model']) if (uniq(k).length > 1) problems.push(`runs differ in ${k}: ${uniq(k).join(', ')}`);
-  for (const x of rows) { if (x.r.invalid) problems.push(`${x.f}: ${x.r.invalid}`); if (x.r.leak_check && x.r.leak_check.sealed_names_in_vault) problems.push(`${x.f}: sealed names leaked into the vault`); }
+  for (const x of rows) { const nm = require('./export').notMeasured(x.r); if (nm) problems.push(`${x.f}: ${nm}`); if (x.r.leak_check && x.r.leak_check.sealed_names_in_vault) problems.push(`${x.f}: sealed names leaked into the vault`); }
   return { runs: rows.length, files: rows.map((x) => x.f), problems };
 }
 
@@ -68,15 +74,17 @@ if (require.main === module) {
   if (!fake) console.log('Budget (estimate, existing subscription):', JSON.stringify(budget(steps.length)));
   if (!fake && !flag('approved')) { console.log('\nNothing was run. Real runs need --approved, given by the user after checking their remaining quota.'); process.exit(0); }
   const dirty = dirtyTree(); if (dirty && !fake) { console.error('Refusing: the git tree has uncommitted changes, so results would not match a commit:\n' + dirty); process.exit(1); }
+  if (!fake && !signedIn()) { console.error('Refusing: the claude command is not signed in, so every run would fail. Run "claude auth login" first.'); process.exit(1); }
   for (const s of steps) {
     console.log(`\n=== ${s.arm} #${s.i} ===`);
     const r = spawnSync(process.execPath, s.argv, { cwd: ROOT, stdio: 'inherit' });
     if (r.status !== 0) console.error(`run ${s.arm} #${s.i} exited with ${r.status}; continuing (it will show as a problem in the check)`);
     for (const a of s.argv) if (a.startsWith('--vault=')) fs.rmSync(a.slice(8), { recursive: true, force: true });
+    if (r.status === 3) { console.error('Stopping here: the agent cannot run, so the remaining runs would fail the same way.'); break; }
   }
   const c = check(id, { fake });
   console.log(`\nProtocol ${id}: ${c.runs}/${steps.length} results recorded. ${c.problems.length ? 'Problems:\n  ' + c.problems.join('\n  ') : 'Comparable: same fixture, sealed set, commit and model; no leaks.'}`);
   const ex = spawnSync(process.execPath, [path.join(__dirname, 'export.js'), `--protocol=${id}`, ...(fake ? ['--fake'] : [])], { cwd: ROOT, stdio: 'inherit' });
   process.exitCode = c.problems.length || ex.status ? 1 : 0;
 }
-module.exports = { plan, budget, check };
+module.exports = { plan, budget, check, signedIn };

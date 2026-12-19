@@ -494,8 +494,15 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
         else if (j.device === 'local' && j.status === 'running' && j.runId) {
           if (j.stopRequested && runner.running().includes(j.runId)) runner.stop(j.runId);
           const sx = sessions.get(vault, j.runId);
-          if (sx && sx.status === 'working' && sx.updated && sx.updated !== j.startedAt) jobsMod.heartbeat(vault, j.id, sx.updated);
-          if (sx && sx.status !== 'working') { const fin = jobsMod.patch(vault, j.id, { status: j.stopRequested ? 'stopped' : sx.status === 'error' ? 'error' : 'done', step: sx.step, result: sx.result, cost_usd: sx.cost_usd, finishedAt: new Date().toISOString() }); notifyJob(fin); }
+          if (!sx) continue;
+          const { jobStatus, clipStep } = require('./session-job-status');
+          let status = jobStatus(sx.status, j);
+          if (status === 'running' && j.stopRequested && !runner.running().includes(j.runId)) status = 'stopped'; // nothing left to stop
+          if (status === 'running') {
+            if (sx.updated && sx.updated !== j.startedAt) jobsMod.heartbeat(vault, j.id, sx.updated);
+            const step = clipStep(sx.step); // e.g. "Waiting for your approval: …"
+            if (step && step !== j.step && !j.stopRequested) jobsMod.patch(vault, j.id, { step });
+          } else { const fin = jobsMod.patch(vault, j.id, { status, step: clipStep(sx.step), result: sx.result, cost_usd: sx.cost_usd, finishedAt: new Date().toISOString() }); notifyJob(fin); }
         } else if (j.device !== 'local' && j.status === 'running' && Date.now() - Date.parse(j.updated || j.startedAt) > 15 * 60000) {
           jobsMod.patch(vault, j.id, { status: 'error', step: `Lost contact with ${j.deviceName} (no update for 15 minutes)` });
         }
