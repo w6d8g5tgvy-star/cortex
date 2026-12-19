@@ -88,14 +88,35 @@ const CAP = 8000; // request cap of the test server, the same proportion as the 
     await round(R); assert.ok(pf.get(hub.dir, 'shop', 'f').content.equals(big)); assert.equal(pf.history(hub.dir, 'shop', 'f').length, 2); assert.equal(sync.staged.size, 0);
     ok('a connection cut mid-upload continues with the missing parts; after a restart it starts over; never half a file');
 
-    R = fresh(); put(R, 'f', 9000); await round(R); const mine = put(R, 'f', 9100, { baseRevision: 1 }); let theirs; let once2 = true;
-    hook = (route) => { if (route === 'apply' && once2) { once2 = false; theirs = put(hub.dir, 'f', 9200, { baseRevision: 1 }); } return null; }; // saved on the main while the upload was under way
-    await round(R); hook = null; await round(R); await round(R);
-    for (const v of [hub.dir, R]) { const hs = [...new Set(pf.list(v, 'shop').map((f) => f.hash))].sort(); // a spare copy of the winning version is possible
-      assert.deepEqual(hs, [sha(mine), sha(theirs)].sort(), 'both versions are kept'); }
+    // Someone saves on the main while this computer's upload is under way. Exact files on both sides, for either winner
+    // (the larger hash becomes the file). When the uploaded version wins there are three files: the main already kept a
+    // copy of it while the other version was still the file. That spare copy is expected; a missing version never is.
+    const pair = (winner) => { for (;;) { const m = rnd(9100); const o = rnd(9200); if ((sha(m) > sha(o)) === (winner === 'mine')) return [m, o]; } };
+    const files = (v) => Object.fromEntries(pf.list(v, 'shop').map((f) => [f.path, sha(pf.get(v, 'shop', f.path).content)]));
+    const past = (v) => pf.history(v, 'shop', 'f').map((h) => sha(pf.get(v, 'shop', 'f', { revision: h.revision }).content));
+    const copy = (x) => 'f.conflict-' + sha(x).slice(0, 8);
+    for (const winner of ['mine', 'theirs']) for (const trouble of ['none', 'reply lost', 'cut before saving', 'cut during the parts']) {
+      R = fresh(); const first = put(R, 'f', 9000); await round(R); const [mine, theirs] = pair(winner); pf.put(R, 'shop', 'f', mine, { baseRevision: 1 });
+      let raced = false; let parts = 0; const label = winner + ' wins, ' + trouble;
+      const race = () => { if (!raced) { raced = true; pf.put(hub.dir, 'shop', 'f', theirs, { baseRevision: 1 }); return true; } return false; };
+      hook = (route, b) => {
+        if (trouble === 'cut during the parts') return route === 'part' && b.content && ++parts === 4 && race() ? 'drop' : null;
+        return route === 'apply' && race() ? { 'reply lost': 'lose-reply', 'cut before saving': 'drop' }[trouble] || null : null;
+      };
+      if (trouble === 'none') await round(R); else await assert.rejects(round(R), (e) => e.status === undefined, label);
+      const saved = trouble === 'none' || trouble === 'reply lost'; // did the main get to settle the upload?
+      assert.deepEqual(files(hub.dir), saved ? { f: sha(theirs), [copy(mine)]: sha(mine) } : { f: sha(theirs) }, label + ': main right after');
+      assert.deepEqual(files(R), { f: sha(mine) }, label + ': this computer right after');
+      hook = null; r = await round(R); assert.equal(r.conflicts.length, 1, label + ': reported'); assert.equal(r.rejected.length, 0);
+      const want = winner === 'mine' ? { f: sha(mine), [copy(theirs)]: sha(theirs), ...(saved ? { [copy(mine)]: sha(mine) } : {}) } : { f: sha(theirs), [copy(mine)]: sha(mine) };
+      assert.deepEqual(files(hub.dir), want, label + ': main'); assert.deepEqual(files(R), want, label + ': this computer');
+      assert.deepEqual(past(hub.dir), winner === 'mine' ? [sha(mine), sha(theirs), sha(first)] : [sha(theirs), sha(first)], label + ': history on the main');
+      assert.deepEqual(past(R), winner === 'mine' ? [sha(mine), sha(first)] : [sha(theirs), sha(mine), sha(first)], label + ': history here');
+      r = await round(R); assert.equal(r.sent.length + r.received.length + r.conflicts.length, 0, label + ': settled'); assert.deepEqual(files(R), want);
+    }
     const s1 = side(); const nb = rnd(9300); const cur = pf.get(hub.dir, 'shop', 'f').revision;
     await assert.rejects(s1.put('shop', 'f', nb, { baseRevision: cur - 1 }), (e) => e.code === 'CONFLICT'); assert.equal(pf.get(hub.dir, 'shop', 'f').revision, cur);
-    ok('someone else saves during the upload: the last step notices, nothing is overwritten, both versions are kept on both sides');
+    ok('someone else saves during the upload, with and without a cut or lost reply: exact files and history on both sides, whoever wins');
 
     R = fresh(); big = put(R, 'f', 9500); let once = true; hook = (route) => (route === 'apply' && once ? (once = false, 'drop') : null);
     await assert.rejects(round(R)); assert.deepEqual(names(), [], 'cut before the last step: nothing saved'); hook = null; log = [];
@@ -121,6 +142,14 @@ const CAP = 8000; // request cap of the test server, the same proportion as the 
     link.LIMITS.idleMs = was; harsh.closeAllConnections(); harsh.close();
     assert.equal(resets, 0, 'no idle connection was used again'); assert.deepEqual(saves.slice(0, 10), Array.from({ length: 10 }, (_, i) => 'n' + i)); assert.deepEqual(saves.slice(10).sort(), [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'p' + i), 'every save arrived exactly once');
     ok('a server that resets every idle connection: none is used again, one at a time or four at once, and each save arrives exactly once');
+    // a program with an unfinished upload waiting (10 minutes) and an open connection must still end by itself
+    const child = "const s=require('./src/projectfiles-sync');const l=require('./src/hublink');const c=require('crypto');const b=c.randomBytes(10);const h=(x)=>c.createHash('sha256').update(x).digest('hex');const {Store}=require('./src/store');const st=new Store(process.argv[2]);st.create('project',{title:'Shop'});s.LIM.part=10;" +
+      "s.handleRunner({}, {}, {p:'/api/runner/projectfiles/part',m:'POST',store:st,vault:process.argv[2],send:(r,code)=>{if(code!==200)process.exitCode=3;},body:{project:'shop',hash:h(Buffer.concat([b,b])),size:20,index:0,partHash:h(b),content:b.toString('base64')}}).then(()=>l.request(process.argv[1])).then((r)=>{if(s.staged.size!==1||s.LIM.ttlMs!==600000||!r.ok)process.exitCode=4;console.log('work done');});";
+    const site = http.createServer((q, x) => x.end('ok')); site.keepAliveTimeout = 60000; await new Promise((d) => site.listen(0, '127.0.0.1', d));
+    const end = await new Promise((done) => { const p = require('child_process').spawn(process.execPath, ['-e', child, `http://127.0.0.1:${site.address().port}`, path.join(T, 'child')], { cwd: path.join(__dirname, '..') }); let text = ''; p.stdout.on('data', (d) => { text += d; }); p.stderr.on('data', (d) => { text += d; }); const k = setTimeout(() => p.kill(), 15000); p.on('exit', (code, signal) => { clearTimeout(k); done({ code, signal, text: text.trim() }); }); });
+    site.closeAllConnections(); site.close();
+    assert.deepEqual(end, { code: 0, signal: null, text: 'work done' });
+    ok('a waiting upload, its cleanup timer and an open connection do not keep a program running: it ends by itself with exit code 0');
     console.log(`\n${passed} checks passed`);
   } finally { srv.closeAllConnections(); srv.close(); try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* temp */ } }
 })().catch((e) => { console.error('FAILED:', e); process.exit(1); });
