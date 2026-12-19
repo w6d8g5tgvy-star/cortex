@@ -1,8 +1,7 @@
 'use strict';
 // Restoring an old version of a shared file, through the two real ways in: the agent tool (project_file over /mcp) and
 // the Team page's request (/api/projectfiles/restore), against a real server process.
-// Guarded (base_revision given): refused when someone saved a newer version. NOT guarded (older agents that leave it
-// out): the restore goes through and replaces a newer edit as the current version; that edit stays only in the history.
+// base_revision is required: without it the restore is refused, and with it, refused when someone saved a newer version.
 const assert = require('assert');
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const { spawn } = require('child_process');
@@ -48,10 +47,13 @@ let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
     ok('an agent restore, a Team restore and a save from the same view at once: exactly one wins, ten times out of ten');
 
     for (const [name, me] of Object.entries(ways)) {
-      const p = `legacy-${name}.md`; await me.save(p, 'one', 0); await me.save(p, 'newer edit', 1); const r = await me.restore(p, 1, undefined);
-      assert.equal(r.revision, 3, 'not refused'); const s = await state(p); assert.equal(s.now, 'one'); assert.deepEqual(s.texts, { 1: 'one', 2: 'newer edit', 3: 'one' });
+      const p = `legacy-${name}.md`; await me.save(p, 'one', 0); await me.save(p, 'newer edit', 1); const before = await state(p);
+      for (const none of [undefined, null, '', 'latest', 1.5]) { const r = await me.restore(p, 1, none); assert.equal(r.refused, 'BASE_REQUIRED', `${name}: ${none}`); if (name === 'team') assert.equal(r.status, 400); assert.deepEqual(await state(p), before, 'nothing changed'); }
+      assert.equal((await me.restore(p, 1, 2)).revision, 3, 'works once the version is given');
     }
-    ok('KNOWN LIMIT: without base_revision (older agents) the restore is not guarded and replaces the newer edit; that edit is only in the history');
+    const asked = (await rpc('tools/call', { name: 'project_file', arguments: { project: 'shop', action: 'restore', path: 'legacy-agent.md', revision: 1 } }, sid)).j.result;
+    assert.equal(asked.isError, true); assert.match(asked.content[0].text, /history.*base_revision/, 'the error says what to do');
+    ok('a restore that does not say which version was seen (agents and pages from 2.7.1) is refused with what to do, and nothing changes');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'collab-ui.js'), 'utf8'); const calls = ui.match(/projectfiles\/restore'[^\n]*/g);
     assert.equal(calls.length, 1); assert.match(calls[0], /base_revision: h\.revisions\[0\]\.revision/);
     ok('the Team page has one restore button request, and it is always guarded');

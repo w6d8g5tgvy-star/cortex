@@ -188,6 +188,12 @@ function restore(vault, project, relPath, revision, opts = {}) {
     return putIn(h, meta, rel, old.content, { ...opts, baseRevision: opts.baseRevision == null ? cur : opts.baseRevision, restoredFrom: old.revision }, { ...DEFAULTS, ...(opts.limits || {}) });
   });
 }
+/** Restore asked for by an agent or a person: they must say which version they saw, or a newer edit could be replaced unseen. */
+function restoreSeen(vault, project, relPath, revision, opts = {}) {
+  const b = opts.baseRevision;
+  if (b == null || b === '' || !Number.isInteger(Number(b))) throw fail('BASE_REQUIRED', 'Nothing was restored: base_revision is missing. Look at the history of this file, then restore again with base_revision set to the newest revision you saw there. (On the Team page: reload the page first.)', { path: relPath });
+  return restore(vault, project, relPath, revision, opts);
+}
 /** Current files (deleted ones hidden unless { includeDeleted: true }, then they carry deleted: true and hash null). */
 function list(vault, project, { includeDeleted = false } = {}) {
   const meta = loadMeta(open(vault, project));
@@ -377,4 +383,4 @@ async function syncSides(A, B, project, opts = {}) {
 /** Converge two vaults reachable from this process (async since syncSides is). */
 const syncPair = (vaultA, vaultB, project, opts) => syncSides(localSide(vaultA), localSide(vaultB), project, opts);
 
-module.exports = { put, putFromDisk, get, history, restore, remove, prune, syncPair, syncSides, localSide, list, usage, manifest, diff, entries, applyRemote, checkPath, checkProject, DEFAULTS, hooks, chunks };
+module.exports = { put, putFromDisk, get, history, restore, restoreSeen, remove, prune, syncPair, syncSides, localSide, list, usage, manifest, diff, entries, applyRemote, checkPath, checkProject, DEFAULTS, hooks, chunks };

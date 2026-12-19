@@ -78,7 +78,7 @@ async function handle(req, res, ctx) {
         }
       }
       if (sub === '/restore' && m === 'POST') {
-        const r = pf.restore(vault, slug, body.path, Number(body.revision), { author, baseRevision: body.base_revision == null ? undefined : Number(body.base_revision) });
+        const r = pf.restoreSeen(vault, slug, body.path, Number(body.revision), { author, baseRevision: body.base_revision });
         note(ctx, { agent: author, action: 'projectfiles.restore', summary: `Shared file ${r.path} restored from revision ${body.revision}`, project: slug });
         return send(res, 200, r);
       }

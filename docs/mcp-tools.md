@@ -586,7 +586,7 @@ Create a new project.
 
 ## project_file
 
-Shared project files with version history, so several agents and devices work on the same files. action: list | get (path, optional revision) | history (path) | put (path, content, base_revision: the revision you read; a stale one is refused as a CONFLICT instead of overwriting) | restore (path, revision, and base_revision: the newest revision you saw, so a newer edit by someone else is not replaced unseen). A conflict is reported with code CONFLICT and current_revision: read that revision, then decide. Secrets (.env, keys, tokens) are refused.
+Shared project files with version history, so several agents and devices work on the same files. action: list | get (path, optional revision) | history (path) | put (path, content, base_revision: the revision you read; a stale one is refused as a CONFLICT instead of overwriting) | restore (path, revision, and base_revision, required: the newest revision you saw in history, so a newer edit by someone else is not replaced unseen). A conflict is reported with code CONFLICT and current_revision: read that revision, then decide. Secrets (.env, keys, tokens) are refused.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -594,7 +594,7 @@ Shared project files with version history, so several agents and devices work on
 | `project` | string | yes | Project slug or title |
 | `path` | string | no | Relative file path, e.g. docs/plan.md |
 | `content` | string | no | New file content (put) |
-| `base_revision` | integer | no | Revision your edit is based on (put on an existing file); for restore, the newest revision you saw |
+| `base_revision` | integer | no | Revision your edit is based on (put on an existing file); required for restore: the newest revision you saw |
 | `revision` | integer | no | Revision to read or restore |
 
 ## project_list
