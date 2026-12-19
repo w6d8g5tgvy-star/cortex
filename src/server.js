@@ -263,6 +263,9 @@ function startServer({ store, port, host, token: cliToken }) {
   setInterval(autoUpdate, Math.max(1, Number(conf().updates.checkHours) || 6) * 3600e3).unref();
 
   // ---------- MCP ----------
+  const refusedLog = require('./connector-log').createConnectorLog(vault);
+  const { isSignInLookup } = require('./connector-log');
+  const refuse = (req, res, status, why, body, headers) => { refusedLog.add(req, why, status, isLocal(req)); return send(res, status, body, headers); };
   async function handleMcp(req, res, connector = false) {
     if (req.method === 'GET') return send(res, 405, { error: 'Use POST for MCP requests' }, { Allow: 'POST, DELETE' });
     if (req.method === 'DELETE') { mcpSessions.delete(req.headers['mcp-session-id']); return send(res, 200, {}); }
@@ -281,7 +284,7 @@ function startServer({ store, port, host, token: cliToken }) {
     let session = sid && mcpSessions.get(sid);
     const local = !connector && isLocal(req);
     if (session && (session.local !== local || session.transport !== (connector ? 'connector' : 'http'))) {
-      return send(res, 403, { error: 'Invalid MCP session for this connection' });
+      return refuse(req, res, 403, 'wrong-session', { error: 'Invalid MCP session for this connection' });
     }
     if (!session) {
       // An app still using a session Cortex no longer knows (e.g. from before an older restart): keep ONE record for
@@ -1682,13 +1685,19 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
           s.n++; s.max = Math.max(s.max, ms); slowPaths.set(k, s);
         }
       });
-      if (!isAllowedOrigin(req)) return send(res, 403, { error: 'Forbidden origin' });
+      if (!isAllowedOrigin(req)) {
+        const body = { error: 'Forbidden origin' };
+        return /^\/mcp(\/|$)/.test(u.pathname) || isSignInLookup(u.pathname) ? refuse(req, res, 403, 'other-website', body) : send(res, 403, body);
+      }
+      // Cortex has no OAuth sign-in: "not found" tells an app so. A 401 here made apps try to register and fail.
+      if (isSignInLookup(u.pathname)) return refuse(req, res, 404, 'sign-in-lookup', { error: 'Cortex has no sign-in page. Use the full connector link from Cortex, Settings, Connect AI apps.' });
       if (u.pathname.startsWith('/mcp/')) {
-        if (!tokenOk(decodeURIComponent(u.pathname.slice(5)), conf().connector.token)) return send(res, 401, { error: 'Unknown connector link' });
+        let given = ''; try { given = decodeURIComponent(u.pathname.slice(5)); } catch { /* not readable: refused like any wrong link */ }
+        if (!tokenOk(given, conf().connector.token)) return refuse(req, res, 401, 'wrong-link', { error: 'Unknown connector link' });
         return await handleMcp(req, res, true);
       }
       if (u.pathname === '/mcp') {
-        if (!authorized(req, u, true)) return send(res, 401, { error: 'Unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
+        if (!authorized(req, u, true)) return refuse(req, res, 401, deviceToken(req, u) ? 'wrong-key' : 'no-key', { error: 'Unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
         return await handleMcp(req, res);
       }
       if (u.pathname === '/api/pair' && req.method === 'POST') return await handlePair(req, res, u);
