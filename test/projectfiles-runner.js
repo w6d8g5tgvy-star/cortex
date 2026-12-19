@@ -85,6 +85,12 @@ const E = (s) => Buffer.from(s);
     assert.equal(ap.rejected.length, 1, 'apply refuses a bad path per item');
     ok('path traversal, drive letters, secrets and unknown projects are refused by the server');
 
+    // ---------- a long busy spell ----------
+    await sync(); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 7500); // longer than the main keeps an idle connection open
+    pf.put(R, 'shop', 'after-busy.md', E('x')); r = await sync(); assert.deepEqual([r.up, r.errors], [1, 0]); assert.ok(has(main, 'after-busy.md'));
+    await rs.manifest('shop'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 7500); await rs.manifest('shop');
+    ok('after seconds of work the next request does not fail on a connection the main Cortex has closed');
+
     console.log(`\nprojectfiles-runner: ${passed} checks passed`);
   } finally { try { srv.kill(); } catch { /* gone */ } await sleep(300); fs.rmSync(T, { recursive: true, force: true }); }
 })().catch((e) => { console.error(e); process.exit(1); });

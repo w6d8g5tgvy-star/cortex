@@ -16,7 +16,7 @@ const sha = (buf) => require('crypto').createHash('sha256').update(buf).digest('
 const LIM = {
   part: 2 * 1024 * 1024, // raw bytes per part; the main Cortex tells the sender, so this can change between versions
   batch: 8 * 1024 * 1024, // raw bytes per apply request (base64 adds a third)
-  single: 11 * 1024 * 1024, // the most an older main Cortex takes in one request
+  single: 12 * 1024 * 1024 - 64 * 1024, // the most an older main Cortex takes in one request: 12 MiB is 16 MiB as base64, less room for names and history
   ttlMs: 10 * 60 * 1000, // an upload nobody continues is dropped
   stageBytes: Math.max(64 * 1024 * 1024, 2 * pf.DEFAULTS.maxFileBytes), // all unfinished uploads together
 };
@@ -95,9 +95,9 @@ async function handleRunner(req, res, { p, m, store, vault, send, body, device }
 
 /** Client: a sync side that talks to the main Cortex. `headers` carry the device token. */
 function remoteSide(baseUrl, headers = {}) {
-  const url = (r) => baseUrl.replace(/\/+$/, '') + '/api/runner/projectfiles/' + r;
+  const root = baseUrl.replace(/\/+$/, ''); const url = (r) => root + '/api/runner/projectfiles/' + r;
   const call = async (route, body) => {
-    const r = await fetch(url(route), { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
+    const r = await require('./hublink').request(url(route), { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code });
     return j;

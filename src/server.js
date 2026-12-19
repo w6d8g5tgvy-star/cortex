@@ -40,12 +40,13 @@ function send(res, code, obj, headers = {}) {
   res.end(body);
 }
 
-function readBody(req, limit = 16 * 1024 * 1024) {
+/** The request text, at most `limit` bytes. With `drain`, a bigger one is read to the end but thrown away (at most `drain` bytes), so the sender gets an answer instead of a cut connection. */
+function readBody(req, limit = 16 * 1024 * 1024, drain = 0) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('Body too large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('data', (c) => { size += c.length; if (size > limit) { chunks.length = 0; if (size > drain) { reject(new Error('Body too large')); req.destroy(); } } else chunks.push(c); });
+    req.on('end', () => (size > limit ? reject(Object.assign(new Error('Body too large'), { status: 413 })) : resolve(Buffer.concat(chunks).toString('utf8'))));
     req.on('error', reject);
   });
 }
@@ -512,7 +513,13 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
   setInterval(tickJobs, 3000).unref();
 
   async function handleRunner(req, res, u, dev) {
-    const b = req.method === 'POST' ? JSON.parse((await readBody(req)) || '{}') : {};
+    const files = u.pathname.startsWith('/api/runner/projectfiles/'); let text = '';
+    // Computers on 2.7.1 and older put up to five files in one request, whatever their size. It stays refused, but with the reason.
+    try { if (req.method === 'POST') text = await readBody(req, undefined, files ? 200 * 1024 * 1024 : 0); } catch (e) {
+      if (!files || e.status !== 413) throw e;
+      return send(res, 413, { code: 'OLD_COMPUTER', error: 'This computer has an older Cortex that sent more files at once than the main Cortex takes. Update Cortex on this computer, then sync again. The files in this request were not saved.' });
+    }
+    const b = JSON.parse(text || '{}');
     if (await require('./projectfiles-sync').handleRunner(req, res, { p: u.pathname, m: req.method, store, vault, send, body: b, device: dev && dev.id })) return; // shared project files (projectfiles-sync.js)
     if (u.pathname === '/api/runner/next' && req.method === 'POST') {
       const j = jobsMod.claimNext(vault, dev.id);

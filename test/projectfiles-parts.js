@@ -97,6 +97,30 @@ const CAP = 8000; // request cap of the test server, the same proportion as the 
     await assert.rejects(s1.put('shop', 'f', nb, { baseRevision: cur - 1 }), (e) => e.code === 'CONFLICT'); assert.equal(pf.get(hub.dir, 'shop', 'f').revision, cur);
     ok('someone else saves during the upload: the last step notices, nothing is overwritten, both versions are kept on both sides');
 
+    R = fresh(); big = put(R, 'f', 9500); let once = true; hook = (route) => (route === 'apply' && once ? (once = false, 'drop') : null);
+    await assert.rejects(round(R)); assert.deepEqual(names(), [], 'cut before the last step: nothing saved'); hook = null; log = [];
+    await round(R); assert.equal(log.filter((x) => x.route === 'part' && x.b.content).length, 0, 'every part was still there'); assert.ok(pf.get(hub.dir, 'shop', 'f').content.equals(big)); assert.equal(pf.history(hub.dir, 'shop', 'f').length, 1);
+    for (const act of ['drop', 'lose-reply']) for (const size of [60, 9000]) for (const nth of [0, 1]) for (let t = 0; t < 2; t++) {
+      R = fresh(); const m1 = put(R, 'f', size); const m2 = put(hub.dir, 'f', size); let i = 0; hook = (route) => (route === 'put' && i++ === nth ? act : null);
+      try { await round(R); } catch (e) { assert.equal(e.status, undefined); } hook = null;
+      const all = () => [...new Set([R, hub.dir].flatMap((v) => pf.list(v, 'shop').map((f) => f.hash)))].sort();
+      assert.deepEqual(all(), [sha(m1), sha(m2)].sort(), 'both versions visible right after the failure');
+      await round(R); await round(R); r = await round(R); assert.equal(r.sent.length + r.received.length + r.conflicts.length, 0, 'settled');
+      for (const v of [R, hub.dir]) { assert.deepEqual([...new Set(pf.list(v, 'shop').map((f) => f.hash))].sort(), [sha(m1), sha(m2)].sort()); assert.ok(pf.list(v, 'shop').length <= 3); }
+    }
+    ok('reset or lost reply, before or after each save, small and big, new file and conflict: nothing lost, saved twice or overwritten');
+
+    // a server that resets every connection idle for 40 ms as soon as something is sent on it: the worst case, every time
+    let resets = 0; let saves = []; const harsh = http.createServer((q, s) => { const c = []; q.on('data', (x) => c.push(x)); q.on('end', () => { q.socket.lastUse = Date.now(); if (q.url.endsWith('/put')) saves.push(JSON.parse(Buffer.concat(c)).path); s.end('{"projects":[]}'); }); });
+    harsh.keepAliveTimeout = 60000; harsh.on('connection', (k) => { k.prependListener('data', () => { if (k.lastUse && Date.now() - k.lastUse > 40) { resets++; k.resetAndDestroy(); } }); });
+    await new Promise((d) => harsh.listen(0, '127.0.0.1', d)); const hs = sync.remoteSide(`http://127.0.0.1:${harsh.address().port}`); const link = require('../src/hublink'); const was = link.LIMITS.idleMs;
+    link.LIMITS.idleMs = 1e9; let failed = 0; for (let i = 0; i < 6; i++) { try { await hs.put('shop', 'x', rnd(5)); } catch { failed++; } await sleep(60); }
+    assert.ok(failed >= 2, 'without the idle rule it does fail: ' + failed);
+    link.LIMITS.idleMs = 20; saves = []; for (let i = 0; i < 10; i++) { await sleep(60); await hs.put('shop', 'n' + i, rnd(5)); }
+    await sleep(60); resets = 0; saves = saves.slice(0, 10); await Promise.all([1, 2, 3, 4].map((i) => hs.put('shop', 'p' + i, rnd(5)))); await sleep(60); await Promise.all([5, 6, 7, 8].map((i) => hs.put('shop', 'p' + i, rnd(5))));
+    link.LIMITS.idleMs = was; harsh.closeAllConnections(); harsh.close();
+    assert.equal(resets, 0, 'no idle connection was used again'); assert.deepEqual(saves.slice(0, 10), Array.from({ length: 10 }, (_, i) => 'n' + i)); assert.deepEqual(saves.slice(10).sort(), [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'p' + i), 'every save arrived exactly once');
+    ok('a server that resets every idle connection: none is used again, one at a time or four at once, and each save arrives exactly once');
     console.log(`\n${passed} checks passed`);
   } finally { srv.closeAllConnections(); srv.close(); try { fs.rmSync(T, { recursive: true, force: true }); } catch { /* temp */ } }
 })().catch((e) => { console.error('FAILED:', e); process.exit(1); });

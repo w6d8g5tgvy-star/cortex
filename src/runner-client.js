@@ -18,7 +18,7 @@ function saveConf(c) { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync
 const cleanHub = (h) => String(h || '').trim().replace(/\/+$/, '').replace(/\/mcp\/.*$/, '');
 
 async function call(conf, route, body) {
-  const r = await fetch(conf.hub + route, {
+  const r = await require('./hublink').request(conf.hub + route, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + conf.token, 'X-Cortex-Platform': `${os.platform()} ${os.hostname()}`.slice(0, 40), 'X-Cortex-Version': VERSION },
     body: JSON.stringify(body || {}),
