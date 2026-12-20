@@ -1,7 +1,7 @@
 # 2.8 design: jobs inside a grant run without stalling, and never beyond it
 
-Status: **design only, waiting for the user's decisions (section 6)**. Nothing here is built. This is a security change:
-it decides what an AI-started agent may do on this computer without asking.
+Status: **built on local exec-2.8 with the user's recommended choices (Dec 20): look + test by default, refuse at once,
+other MCP servers kept, job-only Cortex server instead of the quick allow-rule fix.** Not released. Tests: test/job-permissions.js.
 
 ## 1. What happens today (evidence)
 

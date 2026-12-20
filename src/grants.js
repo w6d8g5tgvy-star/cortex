@@ -32,7 +32,8 @@ function status(g, now = Date.now()) {
 }
 
 /** Create a grant (user only). `projects`, `computers` and `models` are allowlists; empty computers = this computer only. */
-function create(vault, { agent, projects, computers, models, tools, maxConcurrent, jobsPerDay, maxMinutesPerJob, days, autoApprove = false, note } = {}, by = 'you') {
+function create(vault, { agent, projects, computers, models, tools, maxConcurrent, jobsPerDay, maxMinutesPerJob, days, autoApprove = false, note, commands, inspect } = {}, by = 'you') {
+  const cmd = require('./job-permissions').validate({ commands, inspect }); // what its jobs may run without asking (default look + test)
   agent = String(agent || '').trim();
   if (!agent || agent.length > 80) throw new Error('Say which agent this grant is for (its name as shown on the Agents page)');
   projects = list_(projects);
@@ -46,6 +47,7 @@ function create(vault, { agent, projects, computers, models, tools, maxConcurren
     jobsPerDay: int(jobsPerDay, 'jobsPerDay', 1, LIMITS.jobsPerDay, 10),
     maxMinutesPerJob: int(maxMinutesPerJob, 'maxMinutesPerJob', 1, LIMITS.maxMinutesPerJob, 30),
     autoApprove: autoApprove === true,
+    commands: cmd.commands, inspect: cmd.inspect.length ? cmd.inspect : undefined,
     created: new Date().toISOString(), by,
     expiresAt: new Date(Date.now() + int(days, 'days', 1, LIMITS.days, 7) * 86400000).toISOString(),
     note: note ? String(note).slice(0, 300) : undefined,
@@ -104,4 +106,11 @@ function view(g) {
   return { ...rest, status: status(g) };
 }
 
-module.exports = { create, revoke, list, forAgent, authorize, view, status, LIMITS };
+/** What a job may run without asking: its grant's command sets (grants from before 2.8 have none), or the default for
+ * jobs the user approves one by one. */
+function jobCommands(vault, j) {
+  if (j.grant) { const g = load(vault).grants.find((x) => x.id === j.grant); return { commands: (g && g.commands) || [], inspect: (g && g.inspect) || [] }; }
+  return { commands: require('./job-permissions').DEFAULT_COMMANDS.slice(), inspect: [] };
+}
+
+module.exports = { create, revoke, list, forAgent, authorize, view, status, jobCommands, LIMITS };

@@ -272,7 +272,7 @@ function launch(store, runner, r, conf) {
   // A goal-focused brief (or the bare prompt in 'plain' mode); what it contained is kept on the attempt for lessonStats.
   let briefText = prompt; let served;
   try { const c = require('./goalcontext').compile(store, r, prompt); briefText = c.text; served = c.served; } catch (e) { served = { mode: r.context || 'cortex', error: String(e.message).slice(0, 200), lessons: [], pitfalls: [], notes: [] }; }
-  const j = runner.launch({ tool: r.tool, model: r.model, prompt, briefText, cwd: r.workspace.path, permission: require('./agents').aiPermission(conf.permission), maxMinutes: Math.min(r.maxMinutes, conf.maxMinutes || r.maxMinutes), project: r.project, from: r.from });
+  const j = runner.launch({ scope: { job: r.id, commands: require('./job-permissions').DEFAULT_COMMANDS.slice(), testCommands: [].concat((r.profile && r.profile.command) || []).length ? [[].concat(r.profile.command).join(' ')] : [] }, tool: r.tool, model: r.model, prompt, briefText, cwd: r.workspace.path, permission: require('./agents').aiPermission(conf.permission), maxMinutes: Math.min(r.maxMinutes, conf.maxMinutes || r.maxMinutes), project: r.project, from: r.from });
   r.attempts.push({ job: j && j.id, started: new Date().toISOString(), repair: r.attempts.length > 0, context: served });
   r.state = 'working'; log(r, `${r.attempts.length > 1 ? 'Repair attempt' : 'Attempt'} ${r.attempts.length} started (${r.tool}${r.model ? ' ' + r.model : ''})`);
   return save(store.vault, r);

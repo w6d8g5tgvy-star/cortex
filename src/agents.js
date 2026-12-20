@@ -302,7 +302,7 @@ class AgentRunner {
 
   running() { return [...this.procs.keys()]; }
 
-  launch({ tool = 'claude', prompt, cwd, permission = 'acceptEdits', maxMinutes = 120, project, task, resume, continues, from, model, briefText, id: wantedId }) {
+  launch({ tool = 'claude', prompt, cwd, permission = 'acceptEdits', maxMinutes = 120, project, task, resume, continues, from, model, briefText, id: wantedId, scope }) {
     const t = TOOLS[tool];
     if (!t) throw new Error(`Unknown agent tool "${tool}"`);
     // every launch path (dashboard, phone, commands, workflows, chat, jobs) goes through here
@@ -325,13 +325,23 @@ class AgentRunner {
     let args;
     if (tool === 'claude') {
       // Documented pattern: piped stdin is the material, the -p argument is the instruction (fixed text, never user input).
-      args = ['-p', 'Follow the Cortex brief and assignment provided on stdin.', '--output-format', 'stream-json', '--verbose', '--allowedTools', 'mcp__cortex__*', 'mcp__claude_ai_cortex'];
+      args = ['-p', 'Follow the Cortex brief and assignment provided on stdin.', '--output-format', 'stream-json', '--verbose'];
+      // runs the user starts: Cortex's own tools without asking. AI-started work (scope) gets its own rules below instead.
+      if (!scope) args.push('--allowedTools', 'mcp__cortex__*', 'mcp__claude_ai_cortex');
       if (resume) args.push('--resume', String(resume).replace(/[^\w-]/g, ''));
       if (['default', 'acceptEdits', 'plan', 'bypassPermissions'].includes(permission)) args.push('--permission-mode', permission);
       if (model) args.push('--model', model);
       // A separate Cortex for these agents (benchmarks, a test copy): its MCP config replaces the user's servers, so
       // they talk to that copy's vault instead of the real one. Unset in normal use.
       if (process.env.CORTEX_AGENT_MCP_CONFIG) args.push('--mcp-config', process.env.CORTEX_AGENT_MCP_CONFIG, '--strict-mcp-config');
+      // Work an AI asked for (scope): its own Cortex server, the commands its grant names, a fixed deny list, and
+      // anything else refused at once instead of waiting for an approval nobody can give (job-permissions.js).
+      if (scope) {
+        const JP = require('./job-permissions');
+        const r = JP.rules({ commands: scope.commands || [], inspect: scope.inspect || [], folder: cwd, testCommands: scope.testCommands || [] });
+        if (!process.env.CORTEX_AGENT_MCP_CONFIG) args.push('--mcp-config', JP.mcpConfig({ vault: this.vault, job: scope.job || id, project: b.project || project, from }));
+        args.push('--allowedTools', ...r.allow, '--disallowedTools', ...r.deny, '--permission-prompts', 'none');
+      }
     } else {
       args = ['exec', '--skip-git-repo-check', '--json'];
       if (permission === 'acceptEdits') args.push('--full-auto');
@@ -339,7 +349,7 @@ class AgentRunner {
       if (model) args.push('-m', model);
       args.push('-');
     }
-    sessions.upsert(this.vault, id, { agent: t.agent, title, status: 'working', step: `Starting ${t.label}${model ? ` (${model})` : ''}…`, cwd, workspace: path.basename(cwd), launched: true, tool, permission, project: b.project, task: b.task, prompt: prompt.slice(0, 4000), continues, from, ...(model ? { model } : {}) }, { kind: 'prompt', text: `▶ ${(prompt || title).slice(0, 400)}` });
+    sessions.upsert(this.vault, id, { agent: t.agent, title, status: 'working', step: `Starting ${t.label}${model ? ` (${model})` : ''}…`, cwd, workspace: path.basename(cwd), launched: true, ...(scope ? { noAsk: true, job: scope.job } : {}), tool, permission, project: b.project, task: b.task, prompt: prompt.slice(0, 4000), continues, from, ...(model ? { model } : {}) }, { kind: 'prompt', text: `▶ ${(prompt || title).slice(0, 400)}` });
     // The task shows its model straight away (what was asked for), corrected to the real one when the agent reports it.
     const expected = model || (tool === 'codex' ? require('./models').codexDefaultModel() : undefined);
     if (taskRec && taskRec.meta.status !== 'done') this.store.update(taskRec.id, { status: 'doing', assignee: t.agent, ...(expected ? { model: expected, model_agent: t.agent } : {}) });
@@ -394,6 +404,9 @@ class AgentRunner {
       }
     } else if (ev.type === 'result') {
       rec.result = ev;
+      // what it was refused (not in its grant): kept on the session so the job can say what it needed
+      const denied = require('./job-permissions').denials(ev.permission_denials);
+      if (denied.length) { rec.denied = denied; sessions.upsert(this.vault, rec.id, { denied }); }
       this.recordUsage(rec, ev.usage);
       // what the run cost (Claude Code reports it; on a subscription it is the API-price equivalent, not a charge)
       if (Number.isFinite(ev.total_cost_usd)) sessions.upsert(this.vault, rec.id, { cost: ev.total_cost_usd });
@@ -440,11 +453,13 @@ class AgentRunner {
     const r = rec.result;
     if (rec.stopped) {
       sessions.upsert(this.vault, rec.id, { status: 'done', step: 'Stopped by you' }, { kind: 'status', text: '■ Stopped by you' });
-    } else if (r && !r.is_error && (!r.subtype || r.subtype === 'success') && !error) {
+    } else if (r && !r.is_error && (!r.subtype || r.subtype === 'success') && !error && !(rec.denied && rec.denied.length && !String(r.result || '').trim())) {
       const summary = String(r.result || '').trim();
       sessions.upsert(this.vault, rec.id, { status: 'done', step: summary ? summary.replace(/\s+/g, ' ').slice(0, 200) : 'Finished', result: summary.slice(0, 4000), cost_usd: r.total_cost_usd, turns: r.num_turns }, { kind: 'status', text: `✓ Finished${r.num_turns ? ` in ${r.num_turns} turns` : ''}` });
     } else if (code === 0 && !error && rec.tool !== 'claude') {
       sessions.upsert(this.vault, rec.id, { status: 'done', step: 'Finished', result: rec.summary?.slice(0, 4000) }, { kind: 'status', text: '✓ Finished' });
+    } else if (rec.denied && rec.denied.length && !error) { // ended with nothing to show because it was refused something
+      sessions.upsert(this.vault, rec.id, { status: 'error', step: `Stopped without a result: it needed ${require('./job-permissions').describeDenials(rec.denied)}`.slice(0, 300) }, { kind: 'status', text: '✗ Needed permission it does not have' });
     } else {
       const why = error || (r && r.result) || rec.stderr.slice(-3).join(' ') || `exited with code ${code}`;
       sessions.upsert(this.vault, rec.id, { status: 'error', step: String(why).slice(0, 200) }, { kind: 'status', text: `✗ ${String(why).slice(0, 400)}` });

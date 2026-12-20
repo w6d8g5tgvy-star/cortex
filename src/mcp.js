@@ -1067,6 +1067,7 @@ function buildTools(store) {
 let phoneLinkProvider = null;
 function setPhoneLinkProvider(fn) { phoneLinkProvider = fn; }
 
+const JP = require('./job-permissions');
 function createMcp(store) {
   const tools = buildTools(store);
   const byName = new Map(tools.map((t) => [t.name, t]));
@@ -1094,14 +1095,16 @@ function createMcp(store) {
         });
       }
       case 'ping': return ok(id, {});
-      case 'tools/list': return ok(id, { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema: MODEL_TOOLS.has(name) ? { ...inputSchema, properties: { ...inputSchema.properties, model: MODEL_PROP } } : inputSchema })) });
+      case 'tools/list': return ok(id, { tools: tools.filter((t) => !session.job || JP.JOB_TOOLS.has(t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema: MODEL_TOOLS.has(name) ? { ...inputSchema, properties: { ...inputSchema.properties, model: MODEL_PROP } } : inputSchema })) });
       case 'resources/list': return ok(id, { resources: [] });
       case 'resources/templates/list': return ok(id, { resourceTemplates: [] });
       case 'prompts/list': return ok(id, { prompts: [] });
       case 'tools/call': {
         const tool = byName.get(params.name);
         if (!tool) return fail(id, -32602, `Unknown tool: ${params.name}`);
-        const { model: saidModel, ...args } = params.arguments || {};
+        let { model: saidModel, ...args } = params.arguments || {};
+        // an agent running a job (cortex mcp --job): its own project only, nothing that starts, approves or widens work
+        if (session.job) { try { args = JP.guard(store, session.job, tool.name, args); } catch (e) { store.log({ agent: session.agent || 'job', action: 'job.refused', summary: `Refused ${tool.name} for job ${session.job.id}: ${e.message.slice(0, 160)}`, project: session.job.project }); return ok(id, { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true }); } }
         // Tools that start work (agent_launch, goal_start) have their OWN `model` field: the model for the worker. Pass it
         // through and do not record it as the caller's model (before 2.7 it was silently dropped, so a model limit in a
         // grant could not be checked).
@@ -1139,9 +1142,10 @@ function createMcp(store) {
   return { handle, tools };
 }
 
-function runStdio(store) {
+function runStdio(store, { job } = {}) {
   const mcp = createMcp(store);
   const session = { transport: 'stdio' };
+  if (job) { session.job = job; session.agent = `Claude job ${job.id}${job.from ? ' for ' + job.from : ''}`.replace(/[^\w.\- ]/g, '').slice(0, 80); }
   let buf = '';
   const write = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
   process.stdin.setEncoding('utf8');

@@ -139,7 +139,9 @@ async function main() {
 
   if (cmd === 'mcp') {
     const { Store } = require('../src/store');
-    require('../src/mcp').runStdio(new Store(vault));
+    // --job: the server Cortex gives an agent it started for a job (job-permissions.js): scoped to that job's project
+    const job = flag('job') ? { id: String(flag('job')).replace(/[^\w-]/g, '').slice(0, 40), project: flag('project') || null, from: flag('from') || undefined } : undefined;
+    require('../src/mcp').runStdio(new Store(vault), { job });
     return;
   }
 

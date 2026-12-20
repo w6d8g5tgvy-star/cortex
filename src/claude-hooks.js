@@ -377,6 +377,7 @@ async function runHook(input, vault) {
     return msgs.length ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: formatMessages(msgs) } } : null;
   }
   if (ev === 'PermissionRequest') {
+    if (launched && existing && existing.noAsk) return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'Not allowed for this job (outside its grant). Carry on without it, and say in your result what you needed.' } } };
     if (!existing) sessions.upsert(vault, id, { ...base, title: `Claude Code in ${where}` });
     return waitForApproval(vault, id, input);
   }

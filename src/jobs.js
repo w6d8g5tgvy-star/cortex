@@ -151,13 +151,14 @@ function reoffer(vault, deviceId, now = Date.now()) {
 }
 
 /** Progress from the computer running the job. Only the device that owns the job may update it. */
-function report(vault, deviceId, id, { status, step, result, cost_usd, error }) {
+function report(vault, deviceId, id, { status, step, result, cost_usd, error, denied }) {
   const j = get(vault, id);
   if (!j || j.device !== deviceId) throw new Error('Job not found');
   if (!['running', 'done', 'error', 'stopped'].includes(status || 'running')) throw new Error('Invalid status');
   if (!['running'].includes(j.status)) return j; // already finished or cancelled
   status = require('./session-job-status').jobStatus(status, j); // ended after a stop request: stopped
-  return patch(vault, id, { reportedAt: new Date().toISOString(), status: status || 'running', step: String(step || j.step || '').slice(0, 300), ...(result !== undefined ? { result: String(result).slice(0, 4000) } : {}), ...(cost_usd !== undefined ? { cost_usd: Number(cost_usd) || 0 } : {}), ...(error ? { error: String(error).slice(0, 500) } : {}), heartbeatAt: new Date().toISOString(), ...(status && status !== 'running' ? { finishedAt: new Date().toISOString() } : {}) });
+  const blocked = Array.isArray(denied) ? require('./job-permissions').denials(denied.map((d) => ({ tool_name: d && d.tool, tool_input: { command: d && d.what } }))) : undefined;
+  return patch(vault, id, { reportedAt: new Date().toISOString(), ...(blocked && blocked.length ? { blockedOn: blocked } : {}), status: status || 'running', step: String(step || j.step || '').slice(0, 300), ...(result !== undefined ? { result: String(result).slice(0, 4000) } : {}), ...(cost_usd !== undefined ? { cost_usd: Number(cost_usd) || 0 } : {}), ...(error ? { error: String(error).slice(0, 500) } : {}), heartbeatAt: new Date().toISOString(), ...(status && status !== 'running' ? { finishedAt: new Date().toISOString() } : {}) });
 }
 
 /**
@@ -194,7 +195,9 @@ function view(j, now = Date.now()) {
     id: j.id, state, status: j.status, computer: j.deviceName, tool: j.tool, model: j.model, project: j.project, task: j.task,
     prompt: String(j.prompt || '').slice(0, 200), step: j.step, result: j.result ? String(j.result).slice(0, 1500) : undefined,
     requested_by: j.from, attempt: j.attempt || 1, retry_of: j.retryOf, retries_left: Math.max(0, MAX_RETRIES - ((j.attempt || 1) - 1)),
-    max_minutes: j.maxMinutes, grant: j.grant, needs_check: j.unsure ? true : undefined, cost_usd: j.cost_usd, stop_requested: !!j.stopRequested || undefined,
+    max_minutes: j.maxMinutes, grant: j.grant, needs_check: j.unsure ? true : undefined,
+    blocked_on: j.blockedOn && j.blockedOn.length ? j.blockedOn.map((d) => (d.what ? `${d.tool}: ${d.what}` : d.tool)) : undefined,
+    needs_input: j.blockedOn && j.blockedOn.length && !j.result && TERMINAL.includes(state) ? true : undefined, cost_usd: j.cost_usd, stop_requested: !!j.stopRequested || undefined,
     created: j.created, started: j.startedAt, heartbeat: j.heartbeatAt, finished: j.finishedAt,
     stale: (state === 'running' || state === 'acknowledged') && now - beat > STALE_MS ? true : undefined,
     terminal: TERMINAL.includes(state),

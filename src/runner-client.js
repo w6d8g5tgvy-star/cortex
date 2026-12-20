@@ -236,7 +236,7 @@ async function runOne(conf, job, runner, sessions, log) {
   try {
     await runner.available();
     ledgerSet(job.id, { runId, at: new Date().toISOString() }); // before the agent starts
-    run = runner.launch({ id: runId, tool: job.tool, model: job.model, prompt: job.prompt, project: job.project, task: job.task, cwd, permission: require('./agents').aiPermission(conf.permission), maxMinutes: conf.maxMinutes || 120, briefText: job.brief, from: 'cortex (remote)' });
+    run = runner.launch({ id: runId, scope: { job: job.id, commands: Array.isArray(job.commands) ? job.commands : ['look'], inspect: Array.isArray(job.inspect) ? job.inspect : [] }, tool: job.tool, model: job.model, prompt: job.prompt, project: job.project, task: job.task, cwd, permission: require('./agents').aiPermission(conf.permission), maxMinutes: conf.maxMinutes || 120, briefText: job.brief, from: 'cortex (remote)' });
   } catch (e) { if (ledger()[job.id]) ledgerSet(job.id, { done: 'error' }); await call(conf, '/api/runner/update', { id: job.id, status: 'error', step: e.message }); return; }
   ledgerSet(job.id, { pid: run.pid });
   log(`▶ ${job.id}: ${String(job.prompt || job.task).slice(0, 80)} (in ${cwd})`);
@@ -248,7 +248,7 @@ async function runOne(conf, job, runner, sessions, log) {
     const status = require('./session-job-status').jobStatus(s.status);
     const finished = status !== 'running';
     let resp = {};
-    try { resp = await call(conf, '/api/runner/update', { id: job.id, status, step: s.step, result: finished ? s.result : undefined, cost_usd: s.cost_usd }); } catch (e) { log(`  (could not report: ${e.message})`); }
+    try { resp = await call(conf, '/api/runner/update', { id: job.id, status, step: s.step, result: finished ? s.result : undefined, cost_usd: s.cost_usd, ...(finished && s.denied ? { denied: s.denied } : {}) }); } catch (e) { log(`  (could not report: ${e.message})`); }
     if (resp.stop && !finished) { runner.stop(run.id); ledgerSet(job.id, { done: 'stopped' }); try { await call(conf, '/api/runner/update', { id: job.id, status: 'stopped', step: 'Stopped by you' }); } catch { /* reported next time */ } log(`■ ${job.id} stopped`); return; }
     if (finished) { ledgerSet(job.id, { done: status }); await checkpointJob(conf, ws, cwd, status === 'done' ? 'agent finished' : 'agent stopped', log); log(`${status === 'done' ? '✓' : '✗'} ${job.id}: ${String(s.step || '').slice(0, 100)}`); return; }
   }
