@@ -176,8 +176,15 @@ function startServer({ store, port, host, token: cliToken }) {
   // self-heal Claude Code hooks written by older versions (PowerShell couldn't run them on Windows)
   try { if (claudeHooks.repair({ vault }).repaired) store.log({ agent: 'cortex', action: 'hooks.repair', summary: 'Repaired the Claude Code hooks so they run on this computer (old command line failed in PowerShell).' }); } catch { /* settings unreadable */ }
   if (conf().connector.tunnel) setTimeout(() => tunnel.start().then(() => { noteLink(); broadcast({ type: 'tunnel' }); }), 1500).unref();
-  // runs that were going when Cortex last stopped can't be tracked any more
-  for (const s of sessions.list(vault)) if (s.launched && s.status === 'working') sessions.upsert(vault, s.id, { status: 'error', step: 'Cortex restarted while this run was going; it may still be running in the background' });
+  // Runs that were going when Cortex last stopped can't be tracked any more. A run on this computer whose process is
+  // gone ended; one that may still be running is held for the user ("error" would let its job be retried and started
+  // a second time next to it). Remote jobs' records are kept up to date by their runner.
+  for (const s of sessions.list(vault)) {
+    if (!s.launched || s.status !== 'working') continue;
+    const local = /^run-/.test(s.id); const alive = local ? require('./jobs').pidAlive(s.pid) : false;
+    if (alive === false) sessions.upsert(vault, s.id, { status: 'error', step: local ? 'Ended when Cortex restarted: the agent stopped and its result was not received' : 'Cortex restarted while this run was going; it may still be running in the background' });
+    else sessions.upsert(vault, s.id, { status: 'needs-you', step: 'Cortex restarted while this was running. The agent may still be running on this computer: check it, then stop or retry this job.' });
+  }
   const broadcast = (ev) => { const data = `data: ${JSON.stringify(ev)}\n\n`; for (const res of sse) res.write(data); };
 
   store.on('change', broadcast);
@@ -392,13 +399,18 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     const proj = j.project ? store.get('projects/' + j.project) : null;
     const cwd = (proj && proj.meta.folder && agents.folderAllowed(proj.meta.folder, s.folders) && proj.meta.folder) || s.folders[0];
     if (!cwd || !agents.folderAllowed(cwd, s.folders)) return jobsMod.patch(vault, j.id, { status: 'error', step: 'Add an allowed folder first (Settings → Agent control).' });
+    // The intent is saved before the agent starts: after a restart the job is found, never started a second time.
+    const runId = 'run-' + crypto.randomBytes(5).toString('hex');
+    if (!jobsMod.beginLaunch(vault, j.id, runId)) return jobsMod.get(vault, j.id); // cancelled or already started
+    if (process.env.CORTEX_FAULT === 'job-after-intent') process.exit(86); // test-only crash points (test/job-restart.js)
     try {
       const pick = agents.pickAgent(proj && proj.meta, j.tool, j.model);
-      const r = runner.launch({ ...pick, prompt: j.prompt, cwd, permission: agents.aiPermission(s.permission), maxMinutes: j.maxMinutes ? Math.min(j.maxMinutes, s.maxMinutes || j.maxMinutes) : s.maxMinutes, project: j.project, task: j.task, from: j.from });
+      const r = runner.launch({ ...pick, id: runId, prompt: j.prompt, cwd, permission: agents.aiPermission(s.permission), maxMinutes: j.maxMinutes ? Math.min(j.maxMinutes, s.maxMinutes || j.maxMinutes) : s.maxMinutes, project: j.project, task: j.task, from: j.from });
+      if (process.env.CORTEX_FAULT === 'job-after-spawn') { setTimeout(() => process.exit(87), 500); return jobsMod.get(vault, j.id); } // the start is never recorded on the job
       store.log({ agent: j.from, action: 'agent.start', summary: `Started ${pick.tool === 'codex' ? 'Codex' : 'Claude Code'} on this computer: ${String(j.prompt || j.task || '').slice(0, 120)}`, project: j.project, ref: j.id, device: 'This computer' });
       broadcast({ type: 'live' });
-      return jobsMod.patch(vault, j.id, { status: 'running', runId: r.id, step: 'Running on this computer', startedAt: new Date().toISOString() });
-    } catch (e) { return jobsMod.patch(vault, j.id, { status: 'error', step: e.message }); }
+      return jobsMod.patch(vault, j.id, { runId: r.id, pid: r.pid, step: 'Running on this computer' });
+    } catch (e) { return jobsMod.patch(vault, j.id, { status: 'error', step: e.message, finishedAt: new Date().toISOString() }); }
   }
   // ---------------- workflows (#34) ----------------
   const wfMod = require('./workflows');
@@ -492,8 +504,14 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
   }
   global.__cortexRunQa = runQa; // the MCP task_update in this process uses it too
   function tickJobs() {
-    for (const j of jobsMod.list(vault, { limit: 100 })) {
+    for (let j of jobsMod.list(vault, { limit: 100 })) {
       try {
+        if (j.device === 'local' && j.status === 'running' && (!j.runId || !runner.running().includes(j.runId))) {
+          // not started by this process (Cortex restarted): find out, never start it again
+          const r = jobsMod.reconcileLocal(vault, j, { session: (id) => sessions.get(vault, id) });
+          if (r.ended) notifyJob(r.job);
+          j = r.job;
+        }
         if (j.device === 'local' && j.status === 'queued') startLocalJob(j);
         else if (j.device === 'local' && j.status === 'running' && j.runId) {
           if (j.stopRequested && runner.running().includes(j.runId)) runner.stop(j.runId);
@@ -505,7 +523,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
           if (status === 'running') {
             if (sx.updated && sx.updated !== j.startedAt) jobsMod.heartbeat(vault, j.id, sx.updated);
             const step = clipStep(sx.step); // e.g. "Waiting for your approval: …"
-            if (step && step !== j.step && !j.stopRequested) jobsMod.patch(vault, j.id, { step });
+            if (step && step !== j.step && !j.stopRequested && !j.unsure) jobsMod.patch(vault, j.id, { step });
           } else { const fin = jobsMod.patch(vault, j.id, { status, step: clipStep(sx.step), result: sx.result, cost_usd: sx.cost_usd, finishedAt: new Date().toISOString() }); notifyJob(fin); }
         } else if (j.device !== 'local' && j.status === 'running' && Date.now() - Date.parse(j.updated || j.startedAt) > 15 * 60000) {
           jobsMod.patch(vault, j.id, { status: 'error', step: `Lost contact with ${j.deviceName} (no update for 15 minutes)` });
@@ -525,11 +543,12 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
     const b = JSON.parse(text || '{}');
     if (await require('./projectfiles-sync').handleRunner(req, res, { p: u.pathname, m: req.method, store, vault, send, body: b, device: dev && dev.id })) return; // shared project files (projectfiles-sync.js)
     if (u.pathname === '/api/runner/next' && req.method === 'POST') {
-      const j = jobsMod.claimNext(vault, dev.id);
+      // b.ledger: this runner remembers the jobs it accepted, so a job whose hand-out reply was lost can be offered again
+      const j = (b.ledger === true && jobsMod.reoffer(vault, dev.id)) || jobsMod.claimNext(vault, dev.id);
       if (!j) return send(res, 200, { job: null });
       sessions.upsert(vault, j.id, { agent: j.tool === 'codex' ? 'codex' : 'claude-code', title: String(j.prompt || j.task).slice(0, 140), status: 'working', step: `Starting on ${dev.name}…`, workspace: dev.name, launched: true, tool: j.tool, project: j.project, task: j.task, device: dev.name, from: j.from });
       broadcast({ type: 'live' });
-      return send(res, 200, { job: { id: j.id, tool: j.tool, model: j.model, prompt: j.prompt, project: j.project, task: j.task, brief: jobBrief(j), ...(j.restore ? { restore: j.restore } : {}) } });
+      return send(res, 200, { job: { id: j.id, tool: j.tool, model: j.model, prompt: j.prompt, project: j.project, task: j.task, brief: jobBrief(j), ...(j.restore ? { restore: j.restore } : {}), ...(j.again ? { again: true } : {}) } });
     }
     // ---- standby host: a paired computer keeps a copy of this vault and hands changes back ----
     if (u.pathname === '/api/runner/ping' && req.method === 'POST') return send(res, 200, { ok: true, version: require('../package.json').version });

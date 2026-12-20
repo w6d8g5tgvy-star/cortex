@@ -12,6 +12,30 @@ const path = require('path');
 const HOME = process.env.CORTEX_RUNNER_HOME || path.join(os.homedir(), '.cortex-runner');
 const CONF = path.join(HOME, 'config.json');
 const VERSION = require('../package.json').version;
+// Jobs this computer accepted (job id → run id, process id, how it ended), written BEFORE the agent starts. The main
+// Cortex may offer a job again when its first reply was lost; with this ledger a job is never started twice here.
+const LEDGER = path.join(HOME, 'jobs-started.json');
+function ledger() { try { return JSON.parse(fs.readFileSync(LEDGER, 'utf8')); } catch { return {}; } }
+function ledgerSet(id, v) {
+  const l = ledger(); l[id] = { ...(l[id] || {}), ...v };
+  for (const [k, e] of Object.entries(l)) if (Date.now() - Date.parse(e.at) > 7 * 86400000) delete l[k];
+  fs.mkdirSync(HOME, { recursive: true }); const tmp = `${LEDGER}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(l, null, 1)); fs.renameSync(tmp, LEDGER);
+}
+/** A job this computer already accepted: report what is known instead of starting it again. False: it never started here. */
+async function reportKnown(conf, id, e, runner, sessions, log) {
+  const { jobStatus } = require('./session-job-status'); const { pidAlive } = require('./jobs');
+  const s = sessions.get(runner.vault, e.runId); const st = s ? jobStatus(s.status) : null;
+  let rep;
+  if (e.done) rep = { status: e.done, step: s && s.step, result: s && s.result, cost_usd: s && s.cost_usd };
+  else if (!s) return false; // the ledger was written but the agent never started
+  else if (st !== 'running') rep = { status: st, step: s.step, result: s.result, cost_usd: s.cost_usd };
+  else if (pidAlive(Number.isInteger(e.pid) ? e.pid : s.pid) === false) rep = { status: 'error', step: 'Ended when the runner on this computer restarted: its result was not received. Check its work, then retry.' };
+  else rep = { status: 'running', step: 'The runner restarted while this ran. The agent may still be running on this computer: check it, then stop or retry this job.' };
+  await call(conf, '/api/runner/update', { id, ...rep });
+  if (rep.status !== 'running') ledgerSet(id, { done: rep.status });
+  log(`↺ ${id}: already accepted here, reported "${rep.status}" instead of starting it again`);
+  return true;
+}
 
 function loadConf() { try { return JSON.parse(fs.readFileSync(CONF, 'utf8')); } catch { return {}; } }
 function saveConf(c) { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(CONF, JSON.stringify(c, null, 2), { mode: 0o600 }); }
@@ -208,11 +232,13 @@ async function runOne(conf, job, runner, sessions, log) {
     } catch (e) { await call(conf, '/api/runner/update', { id: job.id, status: 'error', step: `Could not restore the checkpoint: ${e.message}` }); return; }
   }
   if (!cwd) { await call(conf, '/api/runner/update', { id: job.id, status: 'error', step: 'No allowed folder on this computer. Start the runner with --folder "<path>".' }); return; }
-  let run;
+  let run; const runId = 'run-' + require('crypto').randomBytes(5).toString('hex');
   try {
     await runner.available();
-    run = runner.launch({ tool: job.tool, model: job.model, prompt: job.prompt, project: job.project, task: job.task, cwd, permission: require('./agents').aiPermission(conf.permission), maxMinutes: conf.maxMinutes || 120, briefText: job.brief, from: 'cortex (remote)' });
-  } catch (e) { await call(conf, '/api/runner/update', { id: job.id, status: 'error', step: e.message }); return; }
+    ledgerSet(job.id, { runId, at: new Date().toISOString() }); // before the agent starts
+    run = runner.launch({ id: runId, tool: job.tool, model: job.model, prompt: job.prompt, project: job.project, task: job.task, cwd, permission: require('./agents').aiPermission(conf.permission), maxMinutes: conf.maxMinutes || 120, briefText: job.brief, from: 'cortex (remote)' });
+  } catch (e) { if (ledger()[job.id]) ledgerSet(job.id, { done: 'error' }); await call(conf, '/api/runner/update', { id: job.id, status: 'error', step: e.message }); return; }
+  ledgerSet(job.id, { pid: run.pid });
   log(`▶ ${job.id}: ${String(job.prompt || job.task).slice(0, 80)} (in ${cwd})`);
   let lastSave = Date.now();
   for (;;) {
@@ -223,8 +249,8 @@ async function runOne(conf, job, runner, sessions, log) {
     const finished = status !== 'running';
     let resp = {};
     try { resp = await call(conf, '/api/runner/update', { id: job.id, status, step: s.step, result: finished ? s.result : undefined, cost_usd: s.cost_usd }); } catch (e) { log(`  (could not report: ${e.message})`); }
-    if (resp.stop && !finished) { runner.stop(run.id); try { await call(conf, '/api/runner/update', { id: job.id, status: 'stopped', step: 'Stopped by you' }); } catch { /* reported next time */ } log(`■ ${job.id} stopped`); return; }
-    if (finished) { await checkpointJob(conf, ws, cwd, status === 'done' ? 'agent finished' : 'agent stopped', log); log(`${status === 'done' ? '✓' : '✗'} ${job.id}: ${String(s.step || '').slice(0, 100)}`); return; }
+    if (resp.stop && !finished) { runner.stop(run.id); ledgerSet(job.id, { done: 'stopped' }); try { await call(conf, '/api/runner/update', { id: job.id, status: 'stopped', step: 'Stopped by you' }); } catch { /* reported next time */ } log(`■ ${job.id} stopped`); return; }
+    if (finished) { ledgerSet(job.id, { done: status }); await checkpointJob(conf, ws, cwd, status === 'done' ? 'agent finished' : 'agent stopped', log); log(`${status === 'done' ? '✓' : '✗'} ${job.id}: ${String(s.step || '').slice(0, 100)}`); return; }
   }
 }
 
@@ -247,6 +273,8 @@ async function start(opts, log = console.log) {
     log(`Standby mode on: keeping a copy of the main Cortex in ${SB.vault}; takes over after ${opts.takeoverMinutes || 5} minutes without the main computer.`);
   }
   let lastSync = 0;
+  // after a restart: report on jobs accepted here that were not finished (never started again)
+  for (const [id, e] of Object.entries(ledger())) if (!e.done) { try { await reportKnown(conf, id, e, runner, sessions, log); } catch (err) { log(`Could not report on ${id} yet (${err.message}).`); } }
   const syncVault = opts.sync ? path.resolve(opts.sync === true ? path.join(os.homedir(), 'Cortex') : opts.sync) : null;
   if (syncVault) log(`Sync on: ${syncVault} stays a full copy of the main Cortex (every ${opts.syncSeconds || 60} s).`);
   for (;;) {
@@ -270,9 +298,9 @@ async function start(opts, log = console.log) {
     }
     if (Date.now() - lastReplica > (opts.once ? 0 : 5 * 60000)) { lastReplica = Date.now(); try { const n = await replicate(conf, log); if (n) log(`Kept a copy of ${n} checkpoint${n === 1 ? '' : 's'} from the main Cortex.`); } catch (e) { if (e.status === 401) throw new Error('This computer was removed from Cortex. Pair it again with a new code.'); } }
     try {
-      const r = await call(conf, '/api/runner/next');
+      const r = await call(conf, '/api/runner/next', { ledger: true });
       backoff = 5000;
-      if (r.job) { await runOne(conf, r.job, runner, sessions, log); continue; }
+      if (r.job) { const e = ledger()[r.job.id]; if (!(e && await reportKnown(conf, r.job.id, e, runner, sessions, log))) await runOne(conf, r.job, runner, sessions, log); continue; }
     } catch (e) {
       if (e.status === 401) throw new Error('This computer was removed from Cortex (or its key is no longer valid). Pair it again with a new code.');
       log(`Main Cortex not reachable (${e.message}). Retrying…`);
@@ -283,4 +311,4 @@ async function start(opts, log = console.log) {
   }
 }
 
-module.exports = { start, pair, folderFor, loadConf, replicate, syncOnce, syncProjectFiles, HOME, SB, _reset: () => { smart = null; }, _stopStandby: () => { if (SB.child) { try { SB.child.kill(); } catch { /* gone */ } SB.child = null; } } };
+module.exports = { LEDGER, ledger, start, pair, folderFor, loadConf, replicate, syncOnce, syncProjectFiles, HOME, SB, _reset: () => { smart = null; }, _stopStandby: () => { if (SB.child) { try { SB.child.kill(); } catch { /* gone */ } SB.child = null; } } };

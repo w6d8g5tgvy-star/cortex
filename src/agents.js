@@ -302,7 +302,7 @@ class AgentRunner {
 
   running() { return [...this.procs.keys()]; }
 
-  launch({ tool = 'claude', prompt, cwd, permission = 'acceptEdits', maxMinutes = 120, project, task, resume, continues, from, model, briefText }) {
+  launch({ tool = 'claude', prompt, cwd, permission = 'acceptEdits', maxMinutes = 120, project, task, resume, continues, from, model, briefText, id: wantedId }) {
     const t = TOOLS[tool];
     if (!t) throw new Error(`Unknown agent tool "${tool}"`);
     // every launch path (dashboard, phone, commands, workflows, chat, jobs) goes through here
@@ -314,7 +314,8 @@ class AgentRunner {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`Folder not found: ${cwd}`);
     // 6: a full AI team (5 workers) plus one agent started by hand. BUSY is "try later", not a failure.
     if (this.procs.size >= MAX_PARALLEL) throw Object.assign(new Error(`Already running ${MAX_PARALLEL} agents. Stop one first.`), { code: 'BUSY' });
-    const id = 'run-' + crypto.randomBytes(5).toString('hex');
+    // a job saves its run id before the launch (jobs.beginLaunch), so after a restart it can find this run
+    const id = /^run-[a-f0-9]{10}$/.test(String(wantedId || '')) ? wantedId : 'run-' + crypto.randomBytes(5).toString('hex');
     const hooks = tool === 'claude' && claudeHooks.status().installed;
     // Every launched agent gets the Cortex brief: standing + project instructions, open tasks, memories, rules.
     // briefText: a job from another computer's Cortex arrives with that Cortex's brief already built.
@@ -348,6 +349,7 @@ class AgentRunner {
     const child = spawnAgent(this.bin(tool), args, { cwd, env: { ...process.env, CORTEX_RUN_ID: id }, detached: !win, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const rec = { child, id, tool, stderr: [], ended: false, stopped: false, project: b.project, task: b.task, prompt: prompt || title, agent: t.agent, started: Date.now() };
     this.procs.set(id, rec);
+    if (child.pid) sessions.upsert(this.vault, id, { pid: child.pid }); // after a restart: is it still running?
     child.stdin.on('error', () => {});
     child.stdin.end(b.text + '\n');
     const timer = setTimeout(() => { sessions.upsert(this.vault, id, {}, { kind: 'status', text: `Time limit of ${maxMinutes} min reached` }); this.stop(id); }, maxMinutes * 60000);
@@ -363,7 +365,7 @@ class AgentRunner {
     // 'close' (not 'exit'): 'exit' can fire before the last stdout chunks are delivered, and then the final result
     // line is missed and a successful run is recorded as "✗ exited with code 0" (seen once writes got a few ms slower).
     child.on('close', (code) => { clearTimeout(timer); if (buf.trim()) this.onLine(rec, buf.trim(), hooks); this.finish(rec, code); });
-    return { id };
+    return { id, pid: child.pid };
   }
 
   onLine(rec, line, hooks) {

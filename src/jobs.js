@@ -91,7 +91,63 @@ function requestStop(vault, id) {
 function claimNext(vault, deviceId) {
   const j = list(vault, { limit: 500 }).filter((x) => x.device === deviceId && x.status === 'queued').sort((a, b) => (a.created < b.created ? -1 : 1))[0];
   if (!j) return null;
-  return patch(vault, j.id, { status: 'running', step: 'Starting on the computer…', startedAt: new Date().toISOString() });
+  const at = new Date().toISOString();
+  return patch(vault, j.id, { status: 'running', step: 'Starting on the computer…', startedAt: at, claimedAt: at });
+}
+
+// ---- restarts and lost replies: a job is never started twice --------------------------------------------------------
+// This computer: the run id is saved with the job BEFORE the agent starts (beginLaunch), and the agent's session record
+// is written before its process starts (agents.js). So after a restart: no session = it never started and can be
+// queued again; a session = it may be running, and it is never started again by Cortex.
+// Paired computers: a job handed out but never reported on is offered again (reoffer) only to runners that keep a
+// ledger of the jobs they accepted (runner-client.js); such a runner reports on a job it already has instead of
+// starting it again. Older runners are never offered a job twice.
+const REOFFER_MS = Number(process.env.CORTEX_REOFFER_MS) || 30000;
+const MAX_REQUEUE = 3;
+
+/** Save the intent to start this queued job as run `runId`. Null when it is not queued any more (cancelled, started). */
+function beginLaunch(vault, id, runId) {
+  const j = get(vault, id);
+  if (!j || j.status !== 'queued' || j.stopRequested) return null;
+  return patch(vault, id, { status: 'running', step: 'Starting on this computer…', startedAt: new Date().toISOString(), launch: { runId, at: new Date().toISOString() } });
+}
+
+/** Is this process still there? true, false (definitely gone) or undefined (cannot tell). */
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'ESRCH' ? false : e.code === 'EPERM' ? true : undefined; }
+}
+
+const UNSURE_STEP = 'Cortex restarted while this was running. The agent may still be running on this computer: check it, then stop or retry this job.';
+/**
+ * A local job marked running that this Cortex process did not start (it restarted). `session(runId)` reads the run's
+ * session record, `alive(pid)` as pidAlive. Returns { job, changed, ended }. Never starts anything.
+ */
+function reconcileLocal(vault, j, { session, alive = pidAlive }) {
+  let runId = j.runId; let changed = false;
+  if (!runId) {
+    const meant = j.launch && j.launch.runId;
+    if (!meant || !session(meant)) { // stopped between saving the intent and starting the agent: it never ran
+      const n = (j.requeued || 0) + 1;
+      if (n > MAX_REQUEUE) return { job: patch(vault, j.id, { status: 'error', step: `Could not start the agent after ${MAX_REQUEUE} tries (Cortex stopped each time).`, launch: undefined, finishedAt: new Date().toISOString() }), changed: true, ended: true };
+      return { job: patch(vault, j.id, { status: 'queued', step: 'Queued again: Cortex stopped before the agent started', launch: undefined, startedAt: undefined, requeued: n }), changed: true };
+    }
+    runId = meant; j = patch(vault, j.id, { runId }); changed = true;
+  }
+  const s = session(runId);
+  if (!s || require('./session-job-status').jobStatus(s.status) !== 'running') return { job: j, changed }; // ended: the normal path records it
+  const pid = Number.isInteger(j.pid) ? j.pid : s.pid;
+  if (alive(pid) === false) return { job: patch(vault, j.id, { status: 'error', unsure: undefined, step: 'Ended when Cortex restarted: the agent stopped and its result was not received. Check its work, then retry.', finishedAt: new Date().toISOString() }), changed: true, ended: true };
+  if (!j.unsure) return { job: patch(vault, j.id, { unsure: true, step: UNSURE_STEP }), changed: true };
+  return { job: j, changed };
+}
+
+/** A job handed to this computer that it never reported on: offer the same job again (the runner's ledger decides). */
+function reoffer(vault, deviceId, now = Date.now()) {
+  const j = list(vault, { limit: 500 }).filter((x) => x.device === deviceId && x.status === 'running' && x.claimedAt && !x.reportedAt && !x.stopRequested && now - Date.parse(x.claimedAt) >= REOFFER_MS)
+    .sort((a, b) => (a.claimedAt < b.claimedAt ? -1 : 1))[0];
+  if (!j) return null;
+  return { ...patch(vault, j.id, { claimedAt: new Date(now).toISOString(), offers: (j.offers || 1) + 1 }), again: true };
 }
 
 /** Progress from the computer running the job. Only the device that owns the job may update it. */
@@ -101,7 +157,7 @@ function report(vault, deviceId, id, { status, step, result, cost_usd, error }) 
   if (!['running', 'done', 'error', 'stopped'].includes(status || 'running')) throw new Error('Invalid status');
   if (!['running'].includes(j.status)) return j; // already finished or cancelled
   status = require('./session-job-status').jobStatus(status, j); // ended after a stop request: stopped
-  return patch(vault, id, { status: status || 'running', step: String(step || j.step || '').slice(0, 300), ...(result !== undefined ? { result: String(result).slice(0, 4000) } : {}), ...(cost_usd !== undefined ? { cost_usd: Number(cost_usd) || 0 } : {}), ...(error ? { error: String(error).slice(0, 500) } : {}), heartbeatAt: new Date().toISOString(), ...(status && status !== 'running' ? { finishedAt: new Date().toISOString() } : {}) });
+  return patch(vault, id, { reportedAt: new Date().toISOString(), status: status || 'running', step: String(step || j.step || '').slice(0, 300), ...(result !== undefined ? { result: String(result).slice(0, 4000) } : {}), ...(cost_usd !== undefined ? { cost_usd: Number(cost_usd) || 0 } : {}), ...(error ? { error: String(error).slice(0, 500) } : {}), heartbeatAt: new Date().toISOString(), ...(status && status !== 'running' ? { finishedAt: new Date().toISOString() } : {}) });
 }
 
 /**
@@ -138,7 +194,7 @@ function view(j, now = Date.now()) {
     id: j.id, state, status: j.status, computer: j.deviceName, tool: j.tool, model: j.model, project: j.project, task: j.task,
     prompt: String(j.prompt || '').slice(0, 200), step: j.step, result: j.result ? String(j.result).slice(0, 1500) : undefined,
     requested_by: j.from, attempt: j.attempt || 1, retry_of: j.retryOf, retries_left: Math.max(0, MAX_RETRIES - ((j.attempt || 1) - 1)),
-    max_minutes: j.maxMinutes, grant: j.grant, cost_usd: j.cost_usd, stop_requested: !!j.stopRequested || undefined,
+    max_minutes: j.maxMinutes, grant: j.grant, needs_check: j.unsure ? true : undefined, cost_usd: j.cost_usd, stop_requested: !!j.stopRequested || undefined,
     created: j.created, started: j.startedAt, heartbeat: j.heartbeatAt, finished: j.finishedAt,
     stale: (state === 'running' || state === 'acknowledged') && now - beat > STALE_MS ? true : undefined,
     terminal: TERMINAL.includes(state),
@@ -160,4 +216,4 @@ function retry(vault, id, { from = 'you', needsApproval = true, reason, grant } 
   return create(vault, { device: j.device, deviceName: j.deviceName, tool: j.tool, model: j.model, prompt, project: j.project, task: j.task, from, needsApproval, maxMinutes: j.maxMinutes, retryOf: j.id, attempt, grant });
 }
 
-module.exports = { findIdem, create, get, list, patch, approve, reject, requestStop, claimNext, report, lifecycle, heartbeat, view, retry, TOOLS, RATE, MAX_RETRIES, STALE_MS };
+module.exports = { findIdem, create, get, list, patch, approve, reject, requestStop, claimNext, beginLaunch, reconcileLocal, reoffer, pidAlive, REOFFER_MS, MAX_REQUEUE, report, lifecycle, heartbeat, view, retry, TOOLS, RATE, MAX_RETRIES, STALE_MS };
