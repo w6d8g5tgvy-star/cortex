@@ -31,7 +31,7 @@ function withRunLock(vault, id, fn) {
   fs.mkdirSync(dir(vault), { recursive: true });
   const t0 = Date.now(); let wait = 2;
   for (;;) {
-    try { const fd = fs.openSync(lock, 'wx'); fs.writeSync(fd, String(process.pid)); fs.closeSync(fd); break; } catch (e) {
+    try { require('./store').claimLock(lock, String(process.pid)); break; } catch (e) {
       if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; // Windows reports a lock being deleted as EPERM
       try { if (Date.now() - fs.statSync(lock).mtimeMs > 30000) { fs.unlinkSync(lock); continue; } } catch { /* being deleted */ }
       if (Date.now() - t0 > 20000) throw new Error('The team run is busy (another process is working on it); try again');

@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { writeAll } = require('../durable-write');
 
 const MAGIC = Buffer.from('CSS1');
 
@@ -45,7 +46,8 @@ class Repo {
   put(buf) {
     const id = this.idOf(buf);
     const f = this.objPath(id);
-    if (fs.existsSync(f)) return { id, stored: false, bytes: 0 };
+    // Reuse what is there only if it is intact: a damaged object would otherwise damage every later version using it.
+    if (fs.existsSync(f)) { try { this.get(id); return { id, stored: false, bytes: 0 }; } catch { /* damaged: written again below */ } }
     const sealed = this.seal(buf);
     writeAtomic(f, sealed);
     return { id, stored: true, bytes: sealed.length };
@@ -87,6 +89,21 @@ class Repo {
     return out;
   }
 
+  /** Remove temp files a crashed process left behind. One that may still be in use (its process runs, under an hour old) stays. */
+  sweepTemps(now = Date.now()) {
+    let removed = 0;
+    const dirs = [this.dir]; try { for (const d of fs.readdirSync(path.join(this.dir, 'objects'))) dirs.push(path.join(this.dir, 'objects', d)); } catch { /* none yet */ }
+    for (const d of dirs) {
+      let names; try { names = fs.readdirSync(d); } catch { continue; }
+      for (const n of names) {
+        const m = /\.(\d+)\.[a-f0-9]{6}\.tmp$/.exec(n); if (!m) continue;
+        const f = path.join(d, n);
+        try { if (running(Number(m[1])) && now - fs.statSync(f).mtimeMs < 3600e3) continue; fs.unlinkSync(f); removed++; } catch { /* gone, or in use */ }
+      }
+    }
+    return removed;
+  }
+
   /** Check a snapshot: every object present, decrypts and matches its id. */
   verifySnapshot(ws, id) {
     const m = this.getSnapshot(ws, id);
@@ -120,6 +137,7 @@ class Repo {
   gc({ dryRun = false } = {}) {
     const used = new Set();
     for (const ws of this.workspaces()) for (const id of this.snapshotIds(ws)) { try { for (const f of this.getSnapshot(ws, id).files) used.add(f.id); } catch { return { skipped: 'a snapshot could not be read; nothing deleted' }; } }
+    if (!dryRun) this.sweepTemps();
     let freed = 0; let removed = 0;
     for (const id of this.objectIds()) {
       if (used.has(id)) continue;
@@ -134,12 +152,18 @@ function summary(m) {
   return { id: m.id, workspace: m.workspace, time: m.time, reason: m.reason, device: m.device, files: m.files.length, bytes: m.files.reduce((s, f) => s + f.size, 0), changed: m.stats ? m.stats.changed : undefined, deleted: (m.deleted || []).length, git: m.git, context: m.context ? { task: m.context.task, agent: m.context.agent, step: m.context.step } : undefined, pinned: !!m.pinned };
 }
 
+/** False only when the process is certainly gone. */
+function running(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } }
+
+/** Replace f with buf completely, or throw and leave f as it was, without leaving the temp file behind. */
 function writeAtomic(f, buf) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-  const fd = fs.openSync(tmp, 'w');
-  try { fs.writeSync(fd, buf); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, f);
+  try {
+    const fd = fs.openSync(tmp, 'wx');
+    try { writeAll(fd, buf); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, f);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch { /* never created */ } throw e; }
 }
 
 module.exports = { Repo, newKey, writeAtomic, summary };

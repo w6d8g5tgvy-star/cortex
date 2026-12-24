@@ -7,6 +7,7 @@
 //          <vault>/.cortex/projectfiles.key            32-byte key (hex). Lose it and the stored files are unreadable: back it up.
 // Crash safety: chunks are written first, meta.json is replaced atomically last. A crash in between leaves orphan
 // chunks (harmless, reused by a retry) and the previous revision untouched: the meta never points at missing data.
+// A failed write (disk full) cleans up after itself: no temp files, no unused chunks, nothing charged to the quota.
 // Big files are split with content-defined chunking so a small edit stores only the changed chunks, not a whole copy.
 // Many writers: every read-modify-write of meta.json (put, remove, restore, applyRemote, prune) runs under withFileLock and
 // re-reads the index INSIDE the lock, so several processes (server, MCP, runner) never lose each other's revisions.
@@ -68,7 +69,10 @@ function loadMeta(h) {
   try { sealed = fs.readFileSync(h.metaFile); } catch (e) { if (e.code === 'ENOENT') return { files: {}, used: 0 }; throw e; }
   return JSON.parse(h.repo.open(sealed).toString('utf8')); // a corrupt/tampered meta throws: never silently treated as empty
 }
-function saveMeta(h, meta) { writeAtomic(h.metaFile, h.repo.seal(Buffer.from(JSON.stringify(meta)))); }
+function saveMeta(h, meta) {
+  if (!h.lock.held()) throw fail('BUSY', 'Another Cortex process took over while this one was stalled; nothing was changed, try again');
+  writeAtomic(h.metaFile, h.repo.seal(Buffer.from(JSON.stringify(meta))));
+}
 
 /** Content-defined chunking (gear hash): an insert early in a file only changes the chunks around it. */
 const GEAR = (() => { const t = new Uint32Array(256); let x = 0x9e3779b9; for (let i = 0; i < 256; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; t[i] = x; } return t; })();
@@ -89,7 +93,33 @@ const live = (r) => r && !r.deleted;
 const revOf = (entry, n) => entry && entry.revs.find((r) => r.revision === Number(n)); // revisions can have gaps after prune()
 const lastLive = (entry) => { for (let i = entry.revs.length - 1; i >= 0; i--) if (!entry.revs[i].deleted) return entry.revs[i]; return null; };
 /** Run fn holding the project's write lock (one lock file per project, next to meta.json). */
-const locked = (h, fn) => withFileLock(h.metaFile, fn);
+const swept = new Set(); // folders whose leftover temp files were cleaned by this process
+const locked = (h, fn) => withFileLock(h.metaFile, (lock) => {
+  h.lock = lock;
+  if (lock.recovered || !swept.has(h.dir)) { swept.add(h.dir); h.repo.sweepTemps(); } // a crash while writing leaves its lock behind
+  return fn();
+});
+
+// Files refused for lack of space (project quota or disk), so a sync does not send the whole file again every round.
+// In memory only: after a restart a file is tried once more.
+const refusals = new Map(); // folder|content hash -> { code, error, need, used, at }
+const DISK_FULL = new Set(['ENOSPC', 'EDQUOT']); const RETRY = { diskMs: 10 * 60e3, quotaMs: 3600e3 };
+function refuse(h, hash, r) {
+  const k = h.dir + '|' + hash; refusals.delete(k); refusals.set(k, { ...r, at: Date.now() });
+  if (refusals.size > 2000) refusals.delete(refusals.keys().next().value);
+}
+/** { content hash: { code, error } } of files that would be refused again now. Room, a bigger quota or time lets them through. */
+function refused(vault, project, { limits } = {}) {
+  const h = open(vault, project); const out = {}; const mine = [...refusals].filter(([k]) => k.startsWith(h.dir + '|'));
+  if (!mine.length) return out;
+  const quota = { ...DEFAULTS, ...(limits || {}) }.quotaBytes; const { used } = loadMeta(h);
+  for (const [k, r] of mine) {
+    const age = Date.now() - r.at;
+    const still = r.code === 'QUOTA' ? used + r.need > quota && (used === r.used || age < RETRY.quotaMs) : age < RETRY.diskMs;
+    if (still) out[k.slice(h.dir.length + 1)] = { code: r.code, error: r.error }; else refusals.delete(k);
+  }
+  return out;
+}
 function readRev(h, rev) {
   const parts = rev.chunks.map((id) => h.repo.get(id)); // each chunk is integrity-checked by Repo.get
   const buf = parts.length === 1 ? parts[0] : Buffer.concat(parts);
@@ -97,21 +127,38 @@ function readRev(h, rev) {
   return buf;
 }
 
-/** Write a new revision. Chunks first, meta last (atomic). */
+/** Chunks any kept revision uses: exactly what counts towards the quota. */
+function referenced(meta) { const ids = new Set(); for (const e of Object.values(meta.files)) for (const r of e.revs) for (const id of r.chunks) ids.add(id); return ids; }
+/** Give back the space of a revision that could not be saved. Only chunks this attempt stored and the saved index does not use. */
+function undoChunks(h, added) {
+  if (!added.length || !h.lock.held()) return;
+  let used; try { used = referenced(loadMeta(h)); } catch { return; }
+  for (const id of added) if (!used.has(id)) { try { fs.unlinkSync(h.repo.objPath(id)); } catch { /* prune() collects it */ } }
+}
+
+/** Write a new revision. Chunks first, meta last (atomic). A failure leaves files, history and quota as they were. */
 function commit(h, meta, rel, buf, author, extra, limits) {
-  const cs = chunks(buf); const ids = []; const seen = new Set();
-  let fresh = 0; // raw bytes this revision adds (chunks not already stored)
-  for (const c of cs) { const id = h.repo.idOf(c); if (!seen.has(id) && !h.repo.has(id)) fresh += c.length; seen.add(id); ids.push(id); }
+  const ids = []; const parts = new Map(); const hash = sha(buf);
+  for (const c of chunks(buf)) { const id = h.repo.idOf(c); parts.set(id, c); ids.push(id); }
+  const charged = referenced(meta); // not "is it on disk": a chunk left by an interrupted attempt was never charged
+  let fresh = 0; for (const [id, c] of parts) if (!charged.has(id)) fresh += c.length; // raw bytes this revision adds
+  if (meta.used + fresh > limits.quotaBytes) refuse(h, hash, { code: 'QUOTA', error: `Project storage quota of ${limits.quotaBytes} bytes would be exceeded`, need: fresh, used: meta.used });
   if (meta.used + fresh > limits.quotaBytes) throw fail('QUOTA', `Project storage quota of ${limits.quotaBytes} bytes would be exceeded`, { used: meta.used, quota: limits.quotaBytes });
-  for (const c of cs) h.repo.put(c);
-  for (const id of ids) if (!h.repo.has(id)) throw fail('CORRUPT', 'A stored chunk could not be read back');
-  if (hooks.afterBlobs) hooks.afterBlobs(); // test hook: simulated crash point
-  const hash = sha(buf);
-  const entry = meta.files[rel] || (meta.files[rel] = { revs: [] });
-  const revision = (current(entry) ? current(entry).revision : 0) + 1;
-  entry.revs.push({ revision, hash, size: buf.length, chunks: ids, author: author || null, time: new Date().toISOString(), ...extra });
-  meta.used += fresh;
-  try { saveMeta(h, meta); } catch (e) { entry.revs.pop(); if (!entry.revs.length) delete meta.files[rel]; meta.used -= fresh; throw e; }
+  const added = []; let revision;
+  try {
+    for (const c of parts.values()) { const r = h.repo.put(c); if (r.stored) added.push(r.id); h.lock.touch(); }
+    if (hooks.afterBlobs) hooks.afterBlobs(); // test hook: a failure at this point
+    const entry = meta.files[rel] || (meta.files[rel] = { revs: [] });
+    revision = (current(entry) ? current(entry).revision : 0) + 1;
+    entry.revs.push({ revision, hash, size: buf.length, chunks: ids, author: author || null, time: new Date().toISOString(), ...extra });
+    meta.used += fresh;
+    try { saveMeta(h, meta); } catch (e) { entry.revs.pop(); if (!entry.revs.length) delete meta.files[rel]; meta.used -= fresh; throw e; }
+  } catch (e) {
+    undoChunks(h, added);
+    if (DISK_FULL.has(e.code)) refuse(h, hash, { code: e.code, error: 'The disk is full there; tried again in a few minutes' });
+    throw e;
+  }
+  refusals.delete(h.dir + '|' + hash);
   return { revision, path: rel, hash, size: buf.length };
 }
 
@@ -217,11 +264,11 @@ function prune(vault, project, { keepRevisions = 20, keepDays = 30, now = Date.n
       for (let i = n - 1; i > 0; i--) if (Date.parse(entry.revs[i].time) >= cutoff && entry.revs[i].deleted) { for (let j = i - 1; j >= 0; j--) if (!entry.revs[j].deleted) { keep[j] = true; break; } }
       const kept = entry.revs.filter((r, i) => keep[i]); revisionsRemoved += n - kept.length; entry.revs = kept;
     }
-    const used = new Set(); for (const e of Object.values(meta.files)) for (const r of e.revs) for (const id of r.chunks) used.add(id);
-    let bytes = 0; for (const id of used) bytes += h.repo.get(id).length; // raw size of what is still stored: keeps the quota honest
+    const used = referenced(meta);
+    let bytes = 0; for (const id of used) { bytes += h.repo.get(id).length; h.lock.touch(); } // raw size of what is still stored: keeps the quota honest
     const before = meta.used; meta.used = bytes;
-    if (revisionsRemoved) { try { saveMeta(h, meta); } catch (e) { meta.used = before; throw e; } } // meta first: a crash leaves only orphan chunks
-    let chunksRemoved = 0; let bytesFreed = 0;
+    if (revisionsRemoved || bytes !== before) { try { saveMeta(h, meta); } catch (e) { meta.used = before; throw e; } } // meta first: a crash leaves only orphan chunks
+    h.repo.sweepTemps(); let chunksRemoved = 0; let bytesFreed = 0;
     for (const id of h.repo.objectIds()) {
       if (used.has(id)) continue;
       const f = h.repo.objPath(id);
@@ -334,6 +381,7 @@ function localSide(vault) {
     get: (project, p) => get(vault, project, p),
     put: (project, p, buf, o) => put(vault, project, p, buf, o),
     list: (project, o) => list(vault, project, o),
+    refused: (project, o) => refused(vault, project, o),
   };
 }
 /**
@@ -352,7 +400,11 @@ async function syncSides(A, B, project, opts = {}) {
   const d = diff(mA, mB); const out = { sent: [], received: [], conflicts: [], rejected: [] };
   const o = { author: opts.author || 'sync', limits: opts.limits };
   const BATCH = 5; // small batches keep each request body well under the server's JSON limit
-  const flow = async (from, to, paths, bucket) => {
+  // What each side has no room for (an older main Cortex does not say): reported, but not read or sent again.
+  const full = new Map(); for (const v of [A, B]) full.set(v, (v.refused && await v.refused(project, o)) || {});
+  const noRoom = (to, hash) => (hash && Object.hasOwn(full.get(to), hash) ? full.get(to)[hash] : null);
+  const flow = async (from, to, all, bucket) => {
+    const paths = all.filter((p) => { const r = noRoom(to, (from === A ? mA : mB)[p].hash); if (r) out.rejected.push({ path: p, ...r }); return !r; });
     for (let i = 0; i < paths.length; i += BATCH) {
       const r = await to.apply(project, await from.entries(project, paths.slice(i, i + BATCH)), o);
       bucket.push(...r.applied.map((a) => a.path)); out.rejected.push(...r.rejected);
@@ -363,10 +415,12 @@ async function syncSides(A, B, project, opts = {}) {
     const a = mA[p]; const b = mB[p];
     if (a.deleted || b.deleted) { // edit beats delete: copy the live version over the deleted one
       const [from, to, bucket] = a.deleted ? [B, A, out.received] : [A, B, out.sent];
+      const nr = noRoom(to, (from === A ? a : b).hash); if (nr) { out.rejected.push({ path: p, ...nr }); return; }
       const r = await to.apply(project, await from.entries(project, [p]), o); bucket.push(...r.applied.map((x) => x.path)); out.rejected.push(...r.rejected);
       out.conflicts.push({ path: p, kind: 'delete-vs-edit', winner: 'edit' }); return;
     }
     const aWins = a.hash > b.hash; const [win, lose] = aWins ? [A, B] : [B, A];
+    const nr = noRoom(win, aWins ? b.hash : a.hash) || noRoom(lose, aWins ? a.hash : b.hash); if (nr) { out.rejected.push({ path: p, ...nr }); return; }
     const wc = (await win.get(project, p)).content; const lg = await lose.get(project, p); const lh = lg.hash;
     const cp = conflictName(p, lh);
     // The losing version is kept under its new name on both sides first: if anything fails here, nothing was replaced yet.
@@ -383,4 +437,4 @@ async function syncSides(A, B, project, opts = {}) {
 /** Converge two vaults reachable from this process (async since syncSides is). */
 const syncPair = (vaultA, vaultB, project, opts) => syncSides(localSide(vaultA), localSide(vaultB), project, opts);
 
-module.exports = { put, putFromDisk, get, history, restore, restoreSeen, remove, prune, syncPair, syncSides, localSide, list, usage, manifest, diff, entries, applyRemote, checkPath, checkProject, DEFAULTS, hooks, chunks };
+module.exports = { put, putFromDisk, get, history, restore, restoreSeen, remove, prune, syncPair, syncSides, localSide, list, usage, manifest, diff, entries, applyRemote, refused, checkPath, checkProject, DEFAULTS, RETRY, hooks, chunks };

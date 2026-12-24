@@ -70,7 +70,7 @@ async function handleRunner(req, res, { p, m, store, vault, send, body, device }
     if (m !== 'POST') return send(res, 405, { error: 'POST only' }), true;
     const project = pf.checkProject(b.project);
     if (!store.items.has('projects/' + project)) return send(res, 404, { error: 'Unknown project' }), true; // never create storage for names the store doesn't know
-    if (route === 'manifest') return send(res, 200, { manifest: pf.manifest(vault, project, { history: !!b.history }) }), true;
+    if (route === 'manifest') return send(res, 200, { manifest: pf.manifest(vault, project, { history: !!b.history }), refused: pf.refused(vault, project) }), true;
     if (route === 'entries') {
       if (!Array.isArray(b.paths)) throw Object.assign(new Error('paths must be a list'), { code: 'BAD_PATH', status: 400 });
       return send(res, 200, { entries: pf.entries(vault, project, b.paths).map((e) => ({ ...e, content: b64(e.content) })) }), true;
@@ -139,9 +139,11 @@ function remoteSide(baseUrl, headers = {}) {
     }
     await flush(); return res;
   };
+  const full = new Map(); // project -> what the main Cortex has no room for, as of its last manifest
   return {
     projects: async () => (await call('projects')).projects,
-    manifest: async (project, o = {}) => (await call('manifest', { project, history: !!o.history })).manifest,
+    manifest: async (project, o = {}) => { const r = await call('manifest', { project, history: !!o.history }); full.set(project, r.refused && typeof r.refused === 'object' ? r.refused : {}); return r.manifest; },
+    refused: async (project) => full.get(project) || {},
     entries: async (project, paths) => (await call('entries', { project, paths })).entries.map((e) => ({ ...e, content: e.content == null ? null : Buffer.from(e.content, 'base64') })),
     apply,
     get: async (project, path) => { const g = await call('get', { project, path }); return { ...g, content: Buffer.from(g.content, 'base64') }; },

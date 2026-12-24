@@ -3,6 +3,7 @@
 // The vault is a normal folder you can also open in Obsidian.
 const fs = require('fs');
 const path = require('path');
+const { writeAll } = require('./durable-write');
 const EventEmitter = require('events');
 const { parse, stringify } = require('./frontmatter');
 
@@ -45,27 +46,40 @@ const sleepMs = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffe
  *  every agent's MCP server and the Claude Code hooks are separate processes writing the same vault: without this,
  *  4 processes appending to one note lost 147 of 200 lines (experiments/reliability/check.js). A lock older than
  *  10 s is treated as left behind by a crashed process and removed. */
+/**
+ * fn gets { recovered, touch, held }: recovered = the lock of a crashed process was taken over; touch() keeps the lock
+ * fresh during a long write; held() is false once another process took it over (this one was stalled, e.g. asleep).
+ */
 function withFileLock(file, fn, { timeoutMs = 15000, staleMs = 20000 } = {}) {
   const lock = path.join(path.dirname(file), `.${path.basename(file)}.lock`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const t0 = Date.now(); let wait = 2;
+  const t0 = Date.now(); let wait = 2; let recovered = false; const mine = `${process.pid}.${Math.random().toString(36).slice(2)}`;
   for (;;) {
-    try { const fd = fs.openSync(lock, 'wx'); fs.writeSync(fd, String(process.pid)); fs.closeSync(fd); break; } catch (e) {
+    try { claimLock(lock, mine); break; } catch (e) {
       // Windows answers EPERM/EACCES/EBUSY (not EEXIST) while another process is deleting the lock: also "taken".
       if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.unlinkSync(lock); continue; } } catch { /* being deleted: retry */ }
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.unlinkSync(lock); recovered = true; continue; } } catch { /* being deleted: retry */ }
       if (Date.now() - t0 > timeoutMs) throw new Error(`"${path.basename(file)}" is busy (another Cortex process is writing it); try again`);
       sleepMs(wait); wait = Math.min(25, wait * 2);
     }
   }
-  try { return fn(); } finally { try { fs.unlinkSync(lock); } catch { /* already gone */ } }
+  let at = Date.now();
+  const held = () => { try { return fs.readFileSync(lock, 'utf8') === mine; } catch (e) { return e.code !== 'ENOENT'; } };
+  const touch = () => { if (Date.now() - at < 2000) return; at = Date.now(); try { if (held()) fs.utimesSync(lock, new Date(), new Date()); } catch { /* next time */ } };
+  try { return fn({ recovered, touch, held }); } finally { if (held()) { try { fs.unlinkSync(lock); } catch { /* already gone */ } } }
+}
+/** Create a lock file. If it cannot be written (disk full) it is removed again, or everyone would wait for nobody. */
+function claimLock(lock, text) {
+  const fd = fs.openSync(lock, 'wx'); let failed;
+  try { writeAll(fd, text); } catch (e) { failed = e; } finally { fs.closeSync(fd); }
+  if (failed) { try { fs.unlinkSync(lock); } catch { /* gone */ } throw failed; }
 }
 
 function writeFileAtomic(file, data) {
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now().toString(36)}.tmp`);
   try {
     const fd = fs.openSync(tmp, 'w');
-    try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    try { writeAll(fd, data); } finally { fs.closeSync(fd); }
   } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } throw e; } // e.g. disk full: the original is untouched
   for (let i = 0; i < 6; i++) {
     try { fs.renameSync(tmp, file); return; } catch (e) {
@@ -74,7 +88,9 @@ function writeFileAtomic(file, data) {
     }
   }
   try { fs.unlinkSync(tmp); } catch { /* gone */ }
-  fs.writeFileSync(file, data); // still locked after ~300 ms: write in place as before
+  // still locked after ~300 ms: write in place as before; if that fails half-way, put the old content back
+  let old = null; try { old = fs.readFileSync(file); } catch { /* new file */ }
+  try { fs.writeFileSync(file, data); } catch (e) { if (old) { try { fs.writeFileSync(file, old); } catch { /* reported below */ } } throw e; }
 }
 
 /** Re-rank search hits by how much of the question their TITLE covers ("Cortex phone link" for "connect cortex to
@@ -684,4 +700,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, ENUMS, slugify, tokenize, titleBoost, writeFileAtomic, withFileLock };
+module.exports = { Store, ENUMS, slugify, tokenize, titleBoost, writeFileAtomic, claimLock, withFileLock };
