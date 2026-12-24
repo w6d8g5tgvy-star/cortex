@@ -112,7 +112,7 @@
     window[name] = async function (...a) { const r = await orig.apply(this, a); try { await after(); } catch (e) { console.warn(name, e); } return r; };
   };
   wrap('renderSettings', async () => { if (S.route[0] !== 'settings') return; let local = false; try { local = !!(await api('/api/settings')).local; } catch { /* phone view */ } await devicesPanel(document.querySelector('.settings-grid'), local); });
-  wrap('renderAgents', async () => { if (S.route[0] !== 'agents') return; await jobsPanel(document.querySelector('#main') || document.querySelector('main')); });
+  wrap('renderAgents', async () => { if (!onControl()) return; await jobsPanel(document.querySelector('#main') || document.querySelector('main')); });
 })();
 
 // ---------- Home: guided "Get set up" checklist (shown on the main computer until everything is done) ----------
@@ -129,7 +129,7 @@
       const phones = dv.devices.filter((x) => x.kind === 'phone').length;
       const comps = dv.devices.filter((x) => x.kind === 'computer').length;
       const steps = [
-        { done: !!(ag.ready && ag.ready.tool), title: 'Install Claude Code or Codex', help: 'Cortex starts these agents for you.', go: '#/agents', btn: 'Check' },
+        { done: !!(ag.ready && ag.ready.tool), title: 'Install Claude Code or Codex', help: 'Cortex starts these agents for you.', go: '#/agents/control', btn: 'Check' },
         { done: !!(ag.ready && ag.ready.enabled && ag.ready.folders), title: 'Let Cortex start agents in a folder', help: 'Choose the folder where your code lives.', go: '#/settings', btn: 'Set up' },
         { done: !!(st.remote && st.remote.enabled), title: 'Turn on phone access', help: 'Watch and command agents from your phone.', go: '#/settings', btn: 'Turn on' },
         { done: phones > 0, title: 'Pair your phone', help: 'Scan a QR code: about a minute.', go: '#/settings', btn: 'Pair', optional: true },

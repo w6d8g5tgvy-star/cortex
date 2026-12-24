@@ -162,7 +162,7 @@ function parseRoute() {
 window.addEventListener('hashchange', () => { if (!confirmLeave()) return; parseRoute(); render(); });
 
 function renderNav() {
-  const counts = { board: S.stats.openTasks, memory: S.stats.notes, projects: S.stats.projects, live: S.liveCount, mind: S.stats.mindQueued };
+  const counts = { board: S.stats.openTasks, memory: S.stats.notes, projects: S.stats.projects, live: S.liveCount, agents: S.unreadChats, mind: S.stats.mindQueued };
   $('#nav').innerHTML = NAV.map(([k, label, ic, sec]) => `${sec ? `<div class="nav-sec">${sec}</div>` : ''}<button class="dock-btn ${S.route[0] === k ? 'active' : ''}" data-go="${k}">${icon(ic)}<span>${label}</span>${counts[k] ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('');
   const label = NAV.find((n) => n[0] === S.route[0])[1];
   let sub = '';
@@ -192,7 +192,7 @@ async function refresh() {
     S.online = true;
   } catch (e) { S.online = false; renderNav(); return; }
   if (S.route[0] === 'memory') { renderNav(); updateMemory(); }
-  else if (['graph', 'settings', 'live', 'agents', 'skills', 'team'].includes(S.route[0])) { renderNav(); }
+  else if (['graph', 'settings', 'live', 'agents', 'skills', 'team'].includes(S.route[0])) { renderNav(); if (S.route[0] === 'agents' && !onControl() && window.inboxChanged) window.inboxChanged(); }
   else render();
 }
 function scheduleRefresh() { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 150); }
@@ -204,7 +204,7 @@ function connectEvents() {
     if (ev.type === 'restarting') return showRestarting();
     if (ev.type === 'screen-viewed') { if (S.local) toast(`📱 Your screen is being viewed from another device (${ev.ip || 'phone'})`); return; }
     if (ev.type === 'live') return updateLive();
-    if (ev.type === 'commands') { if (S.route[0] === 'agents') renderAgents(); return; }
+    if (ev.type === 'commands') { if (onControl()) renderAgents(); if (window.inboxChanged) window.inboxChanged(); return; }
     if (ev.type === 'tunnel') { if (S.route[0] === 'settings') renderSettings(); return; }
     if (ev.type === 'fetcher') { if (S.route[0] === 'fetcher') { clearTimeout(FX.t); FX.t = setTimeout(() => renderFetcher(true), 400); } return; }
     if (ev.type === 'update') { if (S.route[0] === 'settings') renderSettings(); return scheduleRefresh(); }
@@ -1157,7 +1157,10 @@ function accountUsageHtml(u) {
   return block('claude') + block('codex') + notes;
 }
 
+// #/agents is the task inbox (inbox-ui.js); #/agents/control is this page.
+const onControl = () => S.route[0] === 'agents' && S.route[1] === 'control';
 async function renderAgents() {
+  if (!onControl()) return window.renderInbox && window.renderInbox();
   try {
     const [ag, lv, cfg] = await Promise.all([api('/api/agents'), api('/api/live'), S.config ? Promise.resolve(S.config) : api('/api/config')]);
     S.config = cfg; HUB.data = ag; LIVE.sessions = lv.sessions; LIVE.approvals = lv.approvals || [];
@@ -1166,7 +1169,7 @@ async function renderAgents() {
     HUB.usageAt = Date.now();
     api('/api/usage').then((u) => { HUB.usage = u; const el = $('#account-usage'); if (el) el.innerHTML = accountUsageHtml(u); }).catch(() => {});
   }
-  if (S.route[0] !== 'agents') return;
+  if (!onControl()) return;
   const ag = HUB.data;
   const toolOpts = Object.entries(ag.available).map(([k, t]) => `<option value="${k}" ${t.installed ? '' : 'disabled'}>${esc(t.label)}${t.installed ? '' : ' (not found on this PC: see below)'}</option>`).join('');
   const seen = (ag.agents || []).filter((a) => !/^anthropic/i.test(a));
@@ -1181,7 +1184,7 @@ async function renderAgents() {
         <div class="row" style="margin-top:6px"><input class="input" id="add-folder" placeholder="C:\\Users\\you\\Desktop\\My Project" style="flex:1"><button class="btn sm primary" id="add-folder-btn">Add folder</button></div>` : '<span class="small muted">Add folders from the computer.</span>'}` : ''}
     </div>` : '';
   main.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Agent control</div><h1>Your <span class="grad">agents</span></h1><p>Send agents to work from here or your phone, keep every chat organised by project, and see exactly what each one did.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Agent control</div><h1>Your <span class="grad">agents</span></h1><p>Send agents to work from here or your phone, keep every chat organised by project, and see exactly what each one did.</p></div><div class="actions"><button class="btn sm" data-go="agents">Back to tasks</button></div></div>
     <div class="panel" style="margin-bottom:12px"><h3>AI usage ${hint('Everything Claude Code and Codex used on this computer (including work outside Cortex), with the Codex plan quota. Desktop and web apps keep no local logs, so they are not counted.')}</h3>
       <div id="account-usage">${accountUsageHtml(HUB.usage)}</div>
       <div class="small muted" style="margin-top:10px">Chats in Cortex ${hint('Agents started from Cortex, plus Claude Code sessions Cortex saw through its hooks.')}</div>
@@ -1743,6 +1746,7 @@ function updateLive() {
   liveTimer = setTimeout(async () => {
     try { await fetchLive(); } catch { return; }
     renderNav();
+    if (S.route[0] === 'agents' && !onControl()) { if (window.inboxChanged) window.inboxChanged(); return; }
     if (S.route[0] === 'agents') {
       const usage = $('#agent-usage');
       if (usage) usage.innerHTML = agentUsageHtml();
@@ -2331,7 +2335,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'edit-project') projectModal(t.dataset.id);
   else if (act === 'new-task') openTask(null, { project: S.route[0] === 'board' ? store.get('boardProject', '') : undefined });
   else if (act === 'new-note') newNote(t.dataset.project ? { project: t.dataset.project } : {});
-  else if (act === 'send-agent') { closeModal(); store.set('hubTab', 'launch'); if (t.dataset.project) store.set('lastProj', t.dataset.project); HUB.pendingTask = t.dataset.task || ''; go('agents'); }
+  else if (act === 'send-agent') { closeModal(); store.set('hubTab', 'launch'); if (t.dataset.project) store.set('lastProj', t.dataset.project); HUB.pendingTask = t.dataset.task || ''; go('agents/control'); }
 });
 $('#search-btn').onclick = palette;
 $('#theme-btn').onclick = () => {

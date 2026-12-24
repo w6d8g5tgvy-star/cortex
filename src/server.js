@@ -192,10 +192,11 @@ function startServer({ store, port, host, token: cliToken }) {
   // watch live sessions written by other processes (stdio MCP servers, Claude Code hooks)
   let liveStamp = sessions.dirStamp(vault);
   const cmdStamp = () => { try { return fs.statSync(path.join(vault, '.cortex', 'commands')).mtimeMs; } catch { return 0; } };
+  const threads = require('./task-threads'); let lastThreads = threads.stamp(vault);
   let lastCmd = cmdStamp();
   setInterval(() => {
     const s = sessions.dirStamp(vault); if (s !== liveStamp) { liveStamp = s; broadcast({ type: 'live' }); }
-    const c = cmdStamp(); if (c !== lastCmd) { lastCmd = c; broadcast({ type: 'commands' }); }
+    const c = cmdStamp(); const th = threads.stamp(vault); if (c !== lastCmd || th !== lastThreads) { lastCmd = c; lastThreads = th; broadcast({ type: 'commands' }); }
   }, 700).unref();
 
   // A request is "local" only if it comes from this computer directly (not through a tunnel/proxy).
@@ -1296,7 +1297,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
           const route = require('./intel').router.route(store, { prompt: pr.prompt, project: pr.project, tool: pr.tool });
           const j = jobsMod.create(vault, { device: dev ? dev.id : 'local', deviceName: dev ? dev.name : 'This computer', tool: route.tool, model: conf().routing.mode === 'auto' ? route.model : undefined, prompt: pr.prompt, project: pr.project || undefined, from: agent });
           if (j.device === 'local') startLocalJob(j);
-          return send(res, 200, { ...plan, done: true, job: j.id, route, go: '#/agents' });
+          return send(res, 200, { ...plan, done: true, job: j.id, route, go: '#/agents/control' });
         }
         if (plan.intent === 'continue') {
           const st = smart.ss.status().projects; const slug = pr.project || Object.keys(st).sort((a, c) => ((st[a].lastLocal || {}).time < (st[c].lastLocal || {}).time ? 1 : -1))[0];
@@ -1536,6 +1537,25 @@ const j=await r.json().catch(()=>({}));if(r.ok){m.style.color='#5be3a0';m.textCo
       return send(res, 201, r);
     }
     if (p === '/api/agents/stop' && m === 'POST') { const b = await json(); return send(res, 200, { stopped: runner.stop(b.id) }); }
+    // ---- one conversation per task with its agent (Agents page) ----
+    if (p === '/api/threads' || p.startsWith('/api/threads/')) {
+      try {
+        if (p === '/api/threads' && m === 'GET') { const id = u.searchParams.get('task'); return send(res, 200, id ? threads.detail(store, id) : { ...threads.inbox(store), approvals: jobsMod.list(vault, { limit: 200 }).filter((j) => j.status === 'needs-approval').length }); }
+        if (p === '/api/threads/unread' && m === 'GET') return send(res, 200, { unread: threads.unreadTotal(store) });
+        if (m === 'POST') {
+          const b = await json();
+          if (p === '/api/threads/send') {
+            const r = threads.send(store, { task: b.task, project: b.project, to: b.to, id: b.id, text: b.text, from: agent });
+            if (!r.duplicate) store.log({ agent, action: 'command.sent', summary: `Chat message to ${b.to}: ${String(b.text).slice(0, 120)}`, project: b.project || undefined, ref: b.task });
+            return send(res, r.duplicate ? 200 : 201, r);
+          }
+          if (p === '/api/threads/cancel') return send(res, 200, threads.cancel(store, b));
+          if (p === '/api/threads/read') return send(res, 200, threads.markRead(store, b));
+          if (p === '/api/threads/assign') { const r = threads.assign(store, b); store.log({ agent, action: 'task.assign', summary: `Assigned to ${r.owner.address}`, ref: b.task }); return send(res, 200, r); }
+        }
+      } catch (e) { if (e.status) return send(res, e.status, { error: e.message, code: e.code, owner: e.owner }); throw e; }
+      return send(res, 404, { error: 'Not found' });
+    }
     if (p === '/api/commands' && m === 'POST') {
       const b = await json();
       const c = agents.createCommand(vault, { text: b.text, target: b.target, project: b.project ? store.resolveProject(b.project) : undefined, from: agent });

@@ -23,7 +23,8 @@ function writeAtomic(f, obj) { const tmp = `${f}.${process.pid}.tmp`; fs.writeFi
 // `kind` and `task`/`replyTo` are set when one agent messages another (agent_send): request, handoff or info.
 // `fromSession` is the sender's own session (MCP session id or Claude Code session): it is never delivered its own
 // message, and replies go back to exactly that session, not to whichever session shares its name.
-function createCommand(vault, { text, target, project, from, kind, task, replyTo, fromSession }) {
+// `thread`: a chat message about one task (task-threads.js), which brings its own id and handles repeated sends itself.
+function createCommand(vault, { text, target, project, from, kind, task, replyTo, fromSession, id, thread, earlier }) {
   text = String(text || '').trim();
   if (!text) throw new Error('The instruction is empty');
   fs.mkdirSync(cmdDir(vault), { recursive: true });
@@ -31,9 +32,9 @@ function createCommand(vault, { text, target, project, from, kind, task, replyTo
   // Idempotent: the same sender sending the same text to the same target within 10 minutes, while the first copy is
   // still open, gets the existing message back instead of a duplicate (one agent sent every pause notice 3 times).
   const key = crypto.createHash('sha1').update(`${String(from || 'you').toLowerCase()}\n${tgt.toLowerCase()}\n${text.slice(0, 8000)}`).digest('hex');
-  const dup = listCommands(vault, { limit: 200 }).find((c) => c.dedupeKey === key && ['pending', 'taken'].includes(c.status) && Date.now() - Date.parse(c.ts) < 10 * 60e3);
+  const dup = !thread && listCommands(vault, { limit: 200 }).find((c) => c.dedupeKey === key && ['pending', 'taken'].includes(c.status) && Date.now() - Date.parse(c.ts) < 10 * 60e3);
   if (dup) return { ...dup, duplicate: true };
-  const cmd = { id: 'cmd-' + crypto.randomBytes(5).toString('hex'), ts: now(), target: tgt, text: text.slice(0, 8000), project: project || undefined, from: from || 'you', fromSession: fromSession || undefined, kind: kind || undefined, task: task || undefined, replyTo: replyTo || undefined, status: 'pending', dedupeKey: key };
+  const cmd = { id: id || 'cmd-' + crypto.randomBytes(5).toString('hex'), ts: now(), target: tgt, text: text.slice(0, 8000), project: project || undefined, from: from || 'you', fromSession: fromSession || undefined, kind: kind || undefined, task: task || undefined, replyTo: replyTo || undefined, status: 'pending', dedupeKey: thread ? undefined : key, thread: thread || undefined, earlier: earlier || undefined };
   writeAtomic(path.join(cmdDir(vault), cmd.id + '.json'), cmd);
   return cmd;
 }
@@ -59,6 +60,8 @@ function family(name) {
 //    so a message meant for the cloud Claude Code session was delivered to the desktop chat instead.)
 //  - "any" → anyone.
 const FAMILY_WORDS = new Set(['claude', 'anthropic', 'openai', 'chatgpt', 'gpt', 'codex', 'cursor']);
+/** Is `name` a family word ("claude", "codex"…) that covers this agent? */
+const isFamily = (name, agent) => FAMILY_WORDS.has(String(name || '').toLowerCase()) && family(name) === family(agent);
 const address = (agent, session) => (session ? `${agent}@${session}` : String(agent || ''));
 // `loose`: commands from the USER (dashboard/phone) keep family matching for names too: picking "AnthropicClaudeAI"
 // in the dashboard means "a Claude", whichever checks in first. Agent-to-agent messages are exact.
@@ -86,8 +89,8 @@ function claimCommands(vault, agent, max = 5, session) {
     if (paused && !/^you\b/i.test(String(c.from || 'you'))) continue;
     if (out.length >= max) break;
     const n = c.deliveries || (c.status === 'taken' ? 1 : 0);
-    const expired = c.status === 'taken' && Date.now() - Date.parse(c.takenAt || c.ts) > LEASE_MS && n < MAX_DELIVERIES && (!session || c.takenBySession !== session);
-    if ((c.status !== 'pending' && !expired) || !matches(c.target, agent, session, /^you\b/i.test(String(c.from || 'you')))) continue;
+    const expired = !c.thread && c.status === 'taken' && Date.now() - Date.parse(c.takenAt || c.ts) > LEASE_MS && n < MAX_DELIVERIES && (!session || c.takenBySession !== session);
+    if ((c.status !== 'pending' && !expired) || !matches(c.target, agent, session, !c.thread && /^you\b/i.test(String(c.from || 'you')))) continue; // a task chat goes to exactly the agent the user saw
     if (c.fromSession && session && c.fromSession === session) continue; // never deliver a session its own message
     if (!c.fromSession && String(c.from || '').toLowerCase() === String(agent || '').toLowerCase()) continue; // older messages: by name
     try { fs.closeSync(fs.openSync(path.join(cmdDir(vault), c.id + (n ? `.claim${n + 1}` : '.claim')), 'wx')); } catch { continue; }
@@ -98,12 +101,24 @@ function claimCommands(vault, agent, max = 5, session) {
   return out;
 }
 
-function completeCommand(vault, id, { result, failed }, agent) {
+/** Withdraw a command nobody has taken. Creating its claim file ourselves decides a race with an agent taking it. */
+function cancelCommand(vault, id) {
+  const f = path.join(cmdDir(vault), String(id).replace(/[^\w-]/g, '') + '.json'); const c = readJson(f);
+  if (!c || c.status !== 'pending') return false;
+  try { fs.closeSync(fs.openSync(f.replace(/\.json$/, '.claim'), 'wx')); } catch { return false; }
+  writeAtomic(f, { ...c, status: 'cancelled', doneAt: now() });
+  return true;
+}
+
+function completeCommand(vault, id, { result, failed }, agent, session) {
   const f = path.join(cmdDir(vault), String(id).replace(/[^\w-]/g, '') + '.json');
   const c = readJson(f);
   if (!c) throw new Error(`Unknown command "${id}"`);
+  const answer = { text: String(result || ''), failed: !!failed, agent, session };
+  if (c.thread && ['done', 'failed', 'cancelled'].includes(c.status)) { require('./task-threads').reply(vault, c, answer); return c; } // a later message in the chat; the first answer stays
   const done = { ...c, status: failed ? 'failed' : 'done', result: String(result || '').slice(0, 8000), doneAt: now(), takenBy: c.takenBy || agent };
   writeAtomic(f, done);
+  if (c.thread) require('./task-threads').reply(vault, done, answer);
   return done;
 }
 
@@ -114,7 +129,7 @@ function deleteCommand(vault, id) {
 }
 
 const fromUser = (c) => /^you\b/i.test(String(c.from || 'you'));
-const commandView = (c) => ({ id: c.id, instruction: c.text, project: c.project, from: c.from, ...(c.fromSession ? { from_address: address(c.from, c.fromSession) } : {}), sent: c.ts, ...(c.kind ? { kind: c.kind } : {}), ...(c.task ? { task: c.task } : {}), ...(c.replyTo ? { reply_to: c.replyTo } : {}), ...(c.redelivered ? { note: `Delivered again: ${c.earlierTakers.slice(-1)[0]} took it ${c.deliveries - 1} time(s) but never answered. Check it isn't already done before acting.` } : {}) });
+const commandView = (c) => ({ id: c.id, instruction: c.text, project: c.project, from: c.from, ...(c.fromSession ? { from_address: address(c.from, c.fromSession) } : {}), sent: c.ts, ...(c.kind ? { kind: c.kind } : {}), ...(c.task ? { task: c.task } : {}), ...(c.replyTo ? { reply_to: c.replyTo } : {}), ...(c.thread ? { chat: 'The user wrote this in the chat of this task. Your command_complete result is shown to them there as your answer. To write there again later, use agent_send with to: "you" and this task.' } : {}), ...(c.earlier ? { earlier_in_this_chat: c.earlier } : {}), ...(c.redelivered ? { note: `Delivered again: ${c.earlierTakers.slice(-1)[0]} took it ${c.deliveries - 1} time(s) but never answered. Check it isn't already done before acting.` } : {}) });
 
 /** Claim waiting commands and split them: from the user (dashboard/phone) vs from other agents (agent_send). */
 function claimInbox(vault, agent, max = 5, session) {
@@ -517,4 +532,4 @@ function pickAgent(projectMeta, tool, model) {
 // Only launches the user starts from the dashboard use the setting as-is.
 function aiPermission(mode) { return mode === 'bypassPermissions' || !mode ? 'acceptEdits' : mode; }
 
-module.exports = { aiPermission, MODELS, cleanModel, pickAgent, family, address, matches, createCommand, listCommands, claimCommands, claimInbox, takeReplies, sentBy, peers, completeCommand, deleteCommand, commandView, AgentRunner, folderAllowed, TOOLS };
+module.exports = { aiPermission, MODELS, cleanModel, pickAgent, family, address, matches, createCommand, listCommands, claimCommands, claimInbox, takeReplies, sentBy, peers, completeCommand, cancelCommand, isFamily, deleteCommand, commandView, AgentRunner, folderAllowed, TOOLS };

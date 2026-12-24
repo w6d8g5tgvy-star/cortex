@@ -153,7 +153,8 @@ Changing a memory's project moves its file. A file you drop into a project folde
 
 ## Command agents (from the computer or your phone)
 
-- **Start an agent** (Agents tab, or *Send to an agent* on any task or project). This runs Claude Code (`claude -p`) or Codex in an allowed folder.
+- **Talk to the agent on a task** (Agents tab). The tab opens with your tasks. Choose one to chat with the agent it is assigned to. Each message shows whether it is queued, picked up, answered or failed. Messages go only to the agent shown; if the task gets another agent, Cortex asks you before sending. Sending a message never starts an agent.
+- **Start an agent** (Agents tab → *Start and manage agents*, or *Send to an agent* on any task or project). This runs Claude Code (`claude -p`) or Codex in an allowed folder.
   - The agent receives the full Cortex brief; you can preview it first.
   - Its progress streams to Live and its result lands in the journal and the task.
   - You can stop it, or **continue** a finished Claude Code chat.

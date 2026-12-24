@@ -100,5 +100,5 @@
     if (typeof orig !== 'function') return;
     window[name] = async function (...a) { const r = await orig.apply(this, a); try { await after(); } catch (e) { console.warn(name, e); } return r; };
   };
-  wrap('renderAgents', () => { if (S.route[0] === 'agents') return panel(); });
+  wrap('renderAgents', () => { if (onControl()) return panel(); });
 })();

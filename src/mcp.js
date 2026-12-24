@@ -458,7 +458,7 @@ function buildTools(store) {
       inputSchema: {
         type: 'object', required: ['to', 'message'],
         properties: {
-          to: str('Who should get it: an exact address from agent_list ("name@session": only that session; use it when several sessions share a name), an exact agent name (only agents with that name), "claude" (any Claude app), "codex" / "openai" (Codex or ChatGPT), or "any"'),
+          to: str('Who should get it: an exact address from agent_list ("name@session": only that session; use it when several sessions share a name), an exact agent name (only agents with that name), "claude" (any Claude app), "codex" / "openai" (Codex or ChatGPT), "any", or "you" for the user (with task: shown in that task\'s chat)'),
           message: str('What you need or want them to know. Be self-contained: they do not see your conversation.'),
           kind: str('request (default): they should do something and reply · handoff: they take over a task · info: just so they know', { enum: ['request', 'handoff', 'info'] }),
           project: str('Project slug or title it is about'),
@@ -473,10 +473,15 @@ function buildTools(store) {
         const t = a.task ? store.must(a.task) : null;
         const project = a.project ? store.resolveProject(a.project) : t ? t.meta.project : undefined;
         const kind = a.kind || 'request';
+        if (/^(you|user|the user)$/i.test(to)) { // the user reads it in the task's chat on the Agents page
+          if (!t) throw new Error('To write to the user, say which task it is about (task). For anything else use live_update.');
+          const m = require('./task-threads').fromAgent(store, t, { agent: ctx.agent, session: ctx.sessionId, text: a.message });
+          return { ok: true, id: m.id, to: 'you', task: t.id, delivered: 'shown in this task\'s chat on the Agents page', ...(m.duplicate ? { duplicate: true } : {}) };
+        }
         const c = agents.createCommand(store.vault, { text: a.message, target: to, project, from: ctx.agent, fromSession: ctx.sessionId, kind, task: t ? t.id : undefined, replyTo: a.reply_to });
         if (t) {
           const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-          store.update(t.id, { ...(kind === 'handoff' ? { assignee: to } : {}), append: `**${stamp} · ${ctx.agent} → ${to} (${kind}, ${c.id}):** ${String(a.message).slice(0, 500)}` });
+          store.update(t.id, { ...(kind === 'handoff' ? (to.includes('@') ? { assignee: to.split('@')[0], owner_session: to.split('@')[1] } : { assignee: to }) : {}), append: `**${stamp} · ${ctx.agent} → ${to} (${kind}, ${c.id}):** ${String(a.message).slice(0, 500)}` });
         }
         store.log({ agent: ctx.agent, action: 'agent.message', summary: `${kind === 'handoff' ? 'Handed off to' : 'Messaged'} ${to}: ${String(a.message).slice(0, 120)}`, project, ref: t ? t.id : undefined });
         return { ok: true, id: c.id, to, kind, delivered: 'when they next check in', next: 'Their answer will come back as replies_from_agents in live_update, messages_check or cortex_start. agent_list shows what you sent.' };
@@ -503,8 +508,8 @@ function buildTools(store) {
       description: 'Report the outcome of a command the user sent you (commands_from_user) or answer a message from another agent (messages_from_agents). Agents get your answer back automatically.',
       inputSchema: { type: 'object', required: ['id', 'result'], properties: { id: str('Command id, e.g. cmd-ab12cd34ef'), result: str('What you did / the answer'), failed: { type: 'boolean', description: 'true if you could not do it' } } },
       run: (a, ctx) => {
-        const c = agents.completeCommand(store.vault, a.id, { result: a.result, failed: a.failed }, ctx.agent);
-        if (c.task && store.get(c.task)) {
+        const c = agents.completeCommand(store.vault, a.id, { result: a.result, failed: a.failed }, ctx.agent, ctx.sessionId);
+        if (c.task && !c.thread && store.get(c.task)) {
           try { store.update(c.task, { append: `**${new Date().toISOString().slice(0, 16).replace('T', ' ')} · ${ctx.agent} → ${c.from} (reply to ${c.id}${a.failed ? ', could not do it' : ''}):** ${String(a.result).slice(0, 500)}` }); } catch { /* the task may have been deleted */ }
         }
         store.log({ agent: ctx.agent, model: ctx.model, action: a.failed ? 'command.failed' : 'command.done', summary: `${a.failed ? 'Could not do' : 'Did'}: ${c.text.slice(0, 120)}`, project: c.project });

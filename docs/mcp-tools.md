@@ -170,7 +170,7 @@ Send a message to another AI agent working with Cortex (for example Codex, Claud
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `to` | string | yes | Who should get it: an exact address from agent_list ("name@session": only that session; use it when several sessions share a name), an exact agent name (only agents with that name), "claude" (any Claude app), "codex" / "openai" (Codex or ChatGPT), or "any" |
+| `to` | string | yes | Who should get it: an exact address from agent_list ("name@session": only that session; use it when several sessions share a name), an exact agent name (only agents with that name), "claude" (any Claude app), "codex" / "openai" (Codex or ChatGPT), "any", or "you" for the user (with task: shown in that task's chat) |
 | `message` | string | yes | What you need or want them to know. Be self-contained: they do not see your conversation. |
 | `kind` | `request` / `handoff` / `info` | no | request (default): they should do something and reply · handoff: they take over a task · info: just so they know |
 | `project` | string | no | Project slug or title it is about |

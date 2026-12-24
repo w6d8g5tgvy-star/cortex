@@ -439,6 +439,8 @@ class Store extends EventEmitter {
       rec.body = (cur.trim() ? cur + gap : '') + add + (add.endsWith('\n') ? '' : '\n');
     }
     const prevStatus = rec.meta.status;
+    // A task given to someone else no longer belongs to the previous owner's session.
+    if (rec.kind === 'task' && patch.assignee !== undefined && (patch.assignee || '') !== (rec.meta.assignee || '')) for (const k of ['owner_session', 'claimed_at']) if (patch[k] === undefined) delete rec.meta[k];
     for (const [k, v] of Object.entries(this.clean(rec.kind, patch))) {
       if (v === undefined) delete rec.meta[k]; else rec.meta[k] = v;
     }

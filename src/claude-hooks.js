@@ -136,7 +136,7 @@ function commandsText(vault, session) {
     const agents = require('./agents');
     const { fromUser, fromAgents } = agents.claimInbox(vault, 'claude-code', 5, session);
     const replies = agents.takeReplies(vault, 'claude-code', 10, session);
-    const line = (c) => `- [${c.id}]${c.project ? ` (project ${c.project})` : ''}${c.task ? ` (task ${c.task})` : ''} ${c.instruction}`;
+    const line = (c) => `- [${c.id}]${c.project ? ` (project ${c.project})` : ''}${c.task ? ` (task ${c.task})` : ''} ${c.instruction}${c.chat ? `\n  (${c.chat})` : ''}${c.earlier_in_this_chat ? `\n  Earlier in this chat:\n${c.earlier_in_this_chat.map((x) => '  > ' + x.replace(/\n/g, '\n  > ')).join('\n')}` : ''}`;
     const out = [];
     const pz = require('./pause').get(vault);
     if (pz) out.push(`[Cortex] ${require('./pause').notice(pz).instruction} (Paused ${pz.since}${pz.reason ? `: ${pz.reason}` : ''}.)`);

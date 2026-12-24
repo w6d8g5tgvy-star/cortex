@@ -298,7 +298,7 @@
     if (ux.onboarded || seen || document.getElementById('tour')) return;
     const steps = [
       ['Welcome to Cortex', 'Cortex is where your AI agents share memory, tasks and progress. This 4-step tour uses the real buttons. Skip it any time.', null],
-      ['1 · Connect an AI', 'Agents → copy the connection for Claude, ChatGPT or Codex. Once connected they read and write Cortex memory.', '#/agents'],
+      ['1 · Connect an AI', 'Agents → copy the connection for Claude, ChatGPT or Codex. Once connected they read and write Cortex memory.', '#/agents/control'],
       ['2 · Make a project', 'Type "start a project called …" in "Tell Cortex what to do", or use Projects → New.', '#/home'],
       ['3 · Use it from your phone', 'Settings → Devices → Add a phone, then scan the QR code.', '#/settings'],
       ['4 · Never lose work', 'On a project page, turn on SmartSave: files are saved automatically and can be restored on another computer.', '#/projects'],
@@ -346,7 +346,7 @@
   const wrap = (name, after) => { const orig = window[name]; if (typeof orig !== 'function') return; window[name] = function (...a) { const r = orig.apply(this, a); Promise.resolve(r).then(() => after()).catch((e) => console.warn(name, e)); return r; }; };
   wrap('renderHome', () => { if (S.route[0] === 'home') { commandPanel(); shortcutsInto(document.querySelector('#cc-panel')); resumeBanner(); pauseBanner(); } });
   wrap('renderLive', () => { if (S.route[0] === 'live') return timelinePanel(); });
-  wrap('renderAgents', () => { if (S.route[0] === 'agents') { setTimeout(jobFeedback, 1500); return intelPanel(); } });
+  wrap('renderAgents', () => { if (onControl()) { setTimeout(jobFeedback, 1500); return intelPanel(); } });
   wrap('renderSkills', () => { if (S.route[0] === 'skills') return skillVersions(); });
   wrap('renderSettings', () => { if (S.route[0] === 'settings') { uiPanel(); prefsPanel(); permsPanel(); uxPanel(); return doctorPanel(); } });
 })();
