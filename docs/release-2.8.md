@@ -15,6 +15,8 @@ Status on Dec 24, 2026: finished on the `exec-2.8` branch on one Windows PC. Not
   shared file is written again.
 - **Shared files:** big files sync in parts, one file cannot hold up the others, and restoring an old version cannot
   replace a change you have not seen.
+- **Easier to read and tap:** stronger text colours in the light and dark theme, and a phone menu (More) that lists every
+  section.
 - **Small fixes:** the sidebar scrolls in short windows, and the connector says clearly that it has no sign-in page.
 
 ## What was checked
@@ -26,6 +28,7 @@ Status on Dec 24, 2026: finished on the `exec-2.8` branch on one Windows PC. Not
 | 2.8 that does not start goes back to 2.7.1 by itself | passed |
 | Going back to 2.7.1 by hand after using 2.8, then updating again | passed; nothing lost |
 | Agents page in a real browser at desktop, phone and tablet size | passed |
+| Text contrast on every page (first screen, empty test data), light and dark | at least 4.5:1 |
 
 ## Not checked
 

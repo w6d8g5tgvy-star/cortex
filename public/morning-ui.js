@@ -9,7 +9,7 @@
   .mr-stat{padding:12px 14px;border-radius:14px;border:1px solid var(--edge);background:var(--glass)}
   .mr-stat b{display:block;font-size:26px;line-height:1.1}
   .mr-stat span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3,#889)}
-  .mr-stat.bad b{color:#ff8c8c}.mr-stat.good b{color:#3ee08f}
+  .mr-stat.bad b{color:var(--bad)}.mr-stat.good b{color:var(--ok)}
   .mr-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
   .mr-item{padding:8px 0;border-bottom:1px solid var(--edge);font-size:13px}
   .mr-item:last-child{border:0}.mr-item .sub{font-size:11.5px;color:var(--text-3,#889);margin-top:2px}

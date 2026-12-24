@@ -4,7 +4,7 @@
   const css = `
   .ib-bell{position:relative;background:none;border:1px solid var(--edge,rgba(255,255,255,.1));border-radius:10px;color:var(--text-2,#aab);cursor:pointer;padding:6px 9px;margin-left:8px}
   .ib-bell b{position:absolute;top:-6px;right:-6px;background:#ff5d7a;color:#fff;border-radius:999px;font-size:10px;padding:1px 5px}
-  .ib-pop{position:fixed;top:60px;right:16px;width:min(380px,92vw);max-height:70vh;overflow:auto;z-index:60;padding:12px;border-radius:14px;background:var(--panel,#0e1022);border:1px solid var(--edge-2,rgba(255,255,255,.15));box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .ib-pop{position:fixed;top:60px;right:16px;width:min(380px,92vw);max-height:70vh;overflow:auto;z-index:60;padding:12px;border-radius:14px;background:var(--abyss-2);border:1px solid var(--edge-2,rgba(255,255,255,.15));box-shadow:0 20px 60px rgba(0,0,0,.5)}
   .ib-n{padding:9px 10px;border-radius:10px;margin-top:6px;border:1px solid var(--edge,rgba(255,255,255,.08))}.ib-n.unread{border-color:rgba(124,92,255,.55)}
   .ib-n .k{font-size:11px;color:var(--text-3,#889)}
   .cc-in{display:flex;gap:8px}.cc-in input{flex:1}

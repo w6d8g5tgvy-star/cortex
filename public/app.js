@@ -55,7 +55,7 @@ function timeAgo(iso) {
 const proj = (slug) => S.projects.find((p) => p.slug === slug);
 const projColor = (slug) => (proj(slug) && proj(slug).color) || 'var(--text-3)';
 function hue(str) { let h = 0; for (const c of String(str)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-const avatar = (name) => `<div class="av" style="background:hsl(${hue(name)} 55% 50%)">${esc(String(name || '?').trim().slice(0, 2).toUpperCase())}</div>`;
+const avatar = (name) => `<div class="av" style="background:hsl(${hue(name)} 45% 32%)">${esc(String(name || '?').trim().slice(0, 2).toUpperCase())}</div>`;
 const projectOptions = (sel, none = 'No project') => `<option value="">${none}</option>` + S.projects.map((p) => `<option value="${esc(p.slug)}" ${p.slug === sel ? 'selected' : ''}>${esc(p.title)}</option>`).join('');
 const opts = (list, sel, labels = {}) => list.map((v) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(labels[v] || v[0].toUpperCase() + v.slice(1))}</option>`).join('');
 const tagChips = (tags) => (tags || []).map((t) => `<span class="chip tag" data-tag="${esc(t)}">#${esc(t)}</span>`).join('');
@@ -161,9 +161,24 @@ function parseRoute() {
 }
 window.addEventListener('hashchange', () => { if (!confirmLeave()) return; parseRoute(); render(); });
 
+// Phones: the bar at the bottom has these and More, which opens the whole menu.
+const PHONE_TABS = ['home', 'projects', 'board', 'agents'];
+function phoneMenu(open) { if (document.body.classList.contains('menu-open') === open) return; document.body.classList.toggle('menu-open', open); renderNav(); if (open) { const b = $('#nav .active') || $('#nav button'); if (b) b.focus({ preventScroll: true }); } }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-menu]');
+  if (b && b.dataset.menu === 'more') return phoneMenu(!document.body.classList.contains('menu-open'));
+  if (b) $('#theme-btn').click();
+  if (!e.target.closest('#nav') || e.target.closest('button')) phoneMenu(false);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { phoneMenu(false); $('#tabs [data-menu]').focus(); } });
+
 function renderNav() {
   const counts = { board: S.stats.openTasks, memory: S.stats.notes, projects: S.stats.projects, live: S.liveCount, agents: S.unreadChats, mind: S.stats.mindQueued };
-  $('#nav').innerHTML = NAV.map(([k, label, ic, sec]) => `${sec ? `<div class="nav-sec">${sec}</div>` : ''}<button class="dock-btn ${S.route[0] === k ? 'active' : ''}" data-go="${k}">${icon(ic)}<span>${label}</span>${counts[k] ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('');
+  const button = ([k, label, ic]) => `<button class="dock-btn ${S.route[0] === k ? 'active' : ''}" ${S.route[0] === k ? 'aria-current="page"' : ''} data-go="${k}">${icon(ic)}<span>${label}</span>${counts[k] ? `<span class="count">${counts[k]}</span>` : ''}</button>`;
+  const draw = (el, html) => { if (el.drawn !== html) { el.drawn = html; el.innerHTML = html; } }; // unchanged: keep the focus
+  draw($('#nav'), NAV.map((n) => (n[3] ? `<div class="nav-sec">${n[3]}</div>` : '') + button(n)).join('') + `<button class="dock-btn phone-only" data-menu="theme">${icon('i-theme')}<span>Theme</span></button>`);
+  const tabs = PHONE_TABS.map((k) => NAV.find((n) => n[0] === k)); const more = document.body.classList.contains('menu-open');
+  draw($('#tabs'), tabs.map(button).join('') + `<button class="dock-btn ${PHONE_TABS.includes(S.route[0]) ? '' : 'active'}" data-menu="more" aria-expanded="${more}" aria-controls="nav">${icon(more ? 'i-x' : 'i-more')}<span>More</span></button>`);
   const label = NAV.find((n) => n[0] === S.route[0])[1];
   let sub = '';
   if (S.route[0] === 'projects' && S.route[1]) sub = proj(S.route[1])?.title || S.route[1];

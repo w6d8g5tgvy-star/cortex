@@ -15,7 +15,7 @@
   .ch-comp textarea{width:100%;min-height:70px;padding:10px 12px;border-radius:12px;border:1px solid var(--edge,rgba(255,255,255,.1));background:rgba(6,9,22,.45);color:var(--text,#eef);font:inherit;resize:vertical}
   .ch-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .ch-row select{padding:7px 10px;border-radius:10px;border:1px solid var(--edge,rgba(255,255,255,.1));background:rgba(6,9,22,.45);color:var(--text,#eef)}
-  .ch-row select option{background:#10142a}
+  .ch-row select option{background:var(--abyss-2)}
   .ch-att{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--edge,rgba(255,255,255,.12))}
   .ch-dots::after{content:'…';animation:chd 1.2s steps(3) infinite}@keyframes chd{0%{content:'.'}50%{content:'..'}100%{content:'...'}}
   @media (max-width:900px){.ch-wrap{grid-template-columns:1fr}.ch-thread{max-height:none}.ch-msg{max-width:100%}}`;
@@ -44,8 +44,8 @@
         <div class="panel"><div id="ch-head" class="ch-row" style="justify-content:space-between"></div>
           <div class="ch-thread" id="ch-thread"></div>
           <form class="ch-comp" id="ch-form">
-            ${none ? `<div class="small" style="color:#ffc35c">Neither Claude Code nor Codex is installed on this computer, so chat can't answer yet. ${esc((t.claude && t.claude.help) || '')}</div>` : ''}
-            ${C.data.agentsEnabled ? '' : '<div class="small" style="color:#ffc35c">Starting agents is turned off. Turn it on in Settings → Agent control (on your main computer).</div>'}
+            ${none ? `<div class="small" style="color:var(--warn)">Neither Claude Code nor Codex is installed on this computer, so chat can't answer yet. ${esc((t.claude && t.claude.help) || '')}</div>` : ''}
+            ${C.data.agentsEnabled ? '' : '<div class="small" style="color:var(--warn)">Starting agents is turned off. Turn it on in Settings → Agent control (on your main computer).</div>'}
             <textarea id="ch-text" placeholder="Ask anything about this project… (Enter to send, Shift+Enter for a new line)"></textarea>
             <div class="ch-row"><select id="ch-model">${opts.map(([v, l]) => `<option value="${v}" ${v === pick ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
               <label class="btn sm ghost" style="cursor:pointer">Attach<input type="file" id="ch-file" multiple style="display:none"></label><span id="ch-atts"></span>
@@ -96,7 +96,7 @@
     const who = m.tool === 'codex' ? `Codex${m.model ? ' · ' + m.model : ''}` : `Claude${m.model ? ' · ' + m.model : ''}`;
     const why = m.route && m.route.reasons ? `Picked automatically: ${m.route.reasons.join('; ') || 'medium request'}` : 'You chose this model';
     if (m.pending) return `<div class="ch-msg assistant"><div class="ch-meta" title="${esc(why)}">${esc(who)}</div><span class="muted ch-dots">Thinking</span> <a class="small" href="#/live">watch live</a></div>`;
-    return `<div class="ch-msg assistant ${m.error ? 'err' : ''}"><div class="ch-meta"><span title="${esc(why)}">${esc(who)}${m.route ? ' (auto)' : ''}</span><span>${timeAgo(m.done || m.ts)}</span>${m.error ? '<span style="color:#ff7a90">didn\'t finish</span>' : `<button data-rem="${esc(m.id)}">Save as memory</button>`}</div><div class="md">${md(m.text || '')}</div></div>`;
+    return `<div class="ch-msg assistant ${m.error ? 'err' : ''}"><div class="ch-meta"><span title="${esc(why)}">${esc(who)}${m.route ? ' (auto)' : ''}</span><span>${timeAgo(m.done || m.ts)}</span>${m.error ? '<span style="color:var(--bad)">didn\'t finish</span>' : `<button data-rem="${esc(m.id)}">Save as memory</button>`}</div><div class="md">${md(m.text || '')}</div></div>`;
   }
 
   async function attach(files) {

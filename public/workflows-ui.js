@@ -16,13 +16,13 @@
   .wf-ed label{display:block;font-size:12px;color:var(--text-2,#aab);margin-top:8px}
   .wf-ed label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--text-3,#889);font-weight:650;margin-top:10px}
   .wf-ed input,.wf-ed textarea,.wf-ed select,#wf-name{width:100%;margin-top:5px;padding:8px 11px;border-radius:10px;border:1px solid var(--edge,rgba(255,255,255,.1));background:rgba(6,9,22,.45);color:var(--text,#eef);font:inherit;font-size:13px;text-transform:none;letter-spacing:0}
-  .wf-ed select[multiple] option{padding:3px 4px}.wf-ed select option{background:#10142a}
+  .wf-ed select[multiple] option{padding:3px 4px}.wf-ed select option{background:var(--abyss-2)}
   .wf-ed textarea{min-height:80px}
   .wf-pal{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-  .wf-msg{font-size:12px;margin-top:6px}.wf-msg.err{color:#ff7a90}.wf-msg.warn{color:#ffc35c}
+  .wf-msg{font-size:12px;margin-top:6px}.wf-msg.err{color:var(--bad)}.wf-msg.warn{color:var(--warn)}
   .wf-run{padding:8px 10px;border-radius:10px;border:1px solid var(--edge,rgba(255,255,255,.08));margin-top:6px;font-size:12.5px}
   .wf-step{display:flex;gap:8px;font-size:12px;padding:4px 0;border-bottom:1px solid var(--edge,rgba(255,255,255,.05))}
-  .wf-step .ok{color:#3ddc97}.wf-step .no{color:#ff7a90}
+  .wf-step .ok{color:#3ddc97}.wf-step .no{color:var(--bad)}
   @media (max-width:1100px){.wf-wrap{grid-template-columns:1fr}.wf-canvas{min-height:0;height:auto;display:flex;flex-direction:column;gap:8px;padding:10px;border-style:solid}.wf-canvas svg{display:none}.wf-node{position:static;width:auto}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 

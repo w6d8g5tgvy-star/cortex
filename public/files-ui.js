@@ -20,7 +20,7 @@
   .fe-diff{flex:1;overflow:auto;font:12.5px/1.55 ui-monospace,Menlo,Consolas,monospace;padding:8px}
   .fe-diff div{white-space:pre-wrap;padding:0 6px}.fe-diff .a{background:rgba(61,220,151,.13);color:#9ff0c9}.fe-diff .r{background:rgba(255,93,122,.13);color:#ffb3c0;text-decoration:line-through}
   .fe-ver{padding:6px 8px;border-radius:8px;border:1px solid var(--edge,rgba(255,255,255,.08));margin-top:5px;font-size:12px}
-  .fe-st{font-size:12px;color:var(--text-3,#889)}.fe-st.bad{color:#ff7a90}.fe-st.ok{color:#3ddc97}
+  .fe-st{font-size:12px;color:var(--text-3,#889)}.fe-st.bad{color:var(--bad)}.fe-st.ok{color:#3ddc97}
   @media (max-width:820px){.fe-ov{padding:0}.fe-box{grid-template-columns:1fr;border-radius:0;grid-template-rows:auto 1fr}.fe-side{max-height:34vh}.fe-gut{display:none}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 

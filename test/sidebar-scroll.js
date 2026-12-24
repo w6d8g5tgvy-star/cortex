@@ -21,12 +21,13 @@ const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 
 (async () => {
   if (typeof WebSocket === 'undefined') { console.log('NOT TESTED: driving a browser needs Node 22 or newer, so the sidebar was not checked'); return; }
   if (!browser) { console.log('NOT TESTED: no Edge or Chrome on this computer, so the sidebar was not checked'); return; }
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')); const port = 47500 + Math.floor(Math.random() * 90); const base = `http://127.0.0.1:${port}`;
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')); const port = await new Promise((r) => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); const base = `http://127.0.0.1:${port}`;
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', path.join(T, 'v'), '--port', String(port)], { stdio: 'ignore' });
   const br = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(T, 'p')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-features=BackForwardCache', 'about:blank'], { stdio: 'ignore' });
   let ws;
   try {
     for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await wait(250); }
+    if (srv.exitCode !== null) throw new Error('the test server did not start (exit ' + srv.exitCode + ')'); // never test another program on the same port
     const pf = path.join(T, 'p', 'DevToolsActivePort'); for (let i = 0; i < 80 && !fs.existsSync(pf); i++) await wait(250); await wait(200);
     const [dport, dpath] = fs.readFileSync(pf, 'utf8').trim().split('\n');
     ws = new WebSocket(`ws://127.0.0.1:${dport}${dpath}`); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -94,12 +95,23 @@ const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 
       await drag(a.mx, a.my, -150); s = await t.see(); need(s.main > 0 && s.top === 0, `touch ${size}: the page does not scroll on its own`);
     }
     if (!SHOW) ok('a finger scrolls the menu to the last part and back, and the page on its own');
+    // phones and high zoom: a bar with the main parts and More, which opens the whole menu
     const phone = [];
     for (const size of PHONE) {
-      await t.size(size); const a = await t.see(); const reach = new Set(a.shown); let s = a; for (let i = 0; i < 14; i++) { const was = s.left; await t.wheel(a.nx, a.ny, 0, 200); s = await t.see(); s.shown.forEach((x) => reach.add(x)); if (s.left === was) break; }
-      phone.push({ size: size.join('x'), css: a.css, reach: reach.size, box: await t.js(`(()=>{const c=getComputedStyle(document.querySelector('#nav'));return [c.flexDirection,c.overflowX,c.margin,c.padding,document.querySelector('#nav').clientWidth,document.querySelector('#nav').clientHeight].join(' ');})()`) }); need(reach.size === a.names.length, `phone bar ${size}: ${reach.size} of ${a.names.length}`); need(a.spill === 0, 'phone bar spill');
+      await t.size(size); const names = (await t.see()).names;
+      const bar = await t.js(`(()=>{const d=document.querySelector('#dock').getBoundingClientRect();return [...document.querySelectorAll('#tabs button')].map(e=>{const r=e.getBoundingClientRect(),s=e.querySelector('span');return {n:e.dataset.go||e.dataset.menu,in:r.left>=d.left&&r.right<=d.right+0.6&&r.bottom<=innerHeight,h:r.height,cut:s.scrollWidth>s.clientWidth+1}})})()`);
+      need(bar.map((b) => b.n).join() === 'home,projects,board,agents,more', `phone bar ${size}: ${bar.map((b) => b.n)}`); need(bar.every((b) => b.in && b.h >= 44 && !b.cut), `phone bar ${size}: ${JSON.stringify(bar)}`);
+      const click = async (sel) => { const p = await t.js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,hit:e.contains(document.elementFromPoint(x,y))}})()`); if (!p.hit) return false; for (const type of ['mousePressed', 'mouseReleased']) await t.c('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 }); await wait(120); return true; };
+      const isOpen = () => t.js("document.querySelector('#nav').getBoundingClientRect().height>0");
+      need(!(await isOpen()), 'the menu starts closed'); const opened = [];
+      for (const n of names) { need(await click('#tabs [data-menu=more]') && await isOpen(), `${size}: More does not open`); need(await click(`#nav [data-go=${n}]`), `${size}: ${n} cannot be tapped in the menu`); if (await t.js('location.hash') === '#/' + n && !(await isOpen())) opened.push(n); }
+      need(opened.length === names.length, `phone menu ${size}: opened ${opened}`);
+      await click('#tabs [data-menu=more]'); const top = await t.js("document.querySelector('#nav').getBoundingClientRect().top"); need(top >= 0, `${size}: the menu runs off the top (${top})`); need((await t.js("document.querySelector('#tabs [data-menu]').getAttribute('aria-expanded')")) === 'true', 'aria-expanded');
+      await t.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await wait(80); need(!(await isOpen()), 'Escape closes the menu'); phone.push(`${size.join('x')} opened ${opened.length}/${names.length}`);
     }
-    if (SHOW) console.log(phone.map((p) => `phone bar ${p.size} page ${p.css} reached ${p.reach} | ${p.box}`).join('\n')); else ok(`the bottom bar on phones and at high zoom still reaches every part (${PHONE.length} sizes)`);
+    if (SHOW) console.log(phone.join('\n')); else ok(`phones and high zoom: the bar shows the main parts, and More opens every part (${PHONE.length} sizes)`);
+    for (const w of [800, 1000, 1211, 1280]) { await t.size([w, 768, 100]); await t.js("location.hash='#/morning'"); await wait(200); need(await t.js("(()=>{const c=document.querySelector('#crumbs');return c.scrollWidth<=c.clientWidth+1&&c.textContent.length>3})()"), `${w}: the title in the top bar is cut off`); }
+    if (!SHOW) ok('the title in the top bar is shown in full from 800 px up');
     if (env.SIDEBAR_SHOT) for (const [n, size] of [['short', [1280, 520, 100]], ['normal', [1280, 1080, 100]]]) { await t.size(size); await t.js(`document.querySelector('#nav').scrollTop=9999`); if (env.SIDEBAR_TAB) { await t.js(`document.querySelector('#nav [data-go=skills]').focus()`); for (let i = 0; i < 8; i++) await t.key('Tab'); } await wait(300); fs.writeFileSync(`${env.SIDEBAR_SHOT}-${n}.png`, Buffer.from((await t.c('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
     if (SHOW && (problems.length || rows.some((r) => r.problems.length))) process.exitCode = 1;
     console.log(`\n${passed} checks passed`);

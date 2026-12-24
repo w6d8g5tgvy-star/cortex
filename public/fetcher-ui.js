@@ -272,7 +272,7 @@
   .fxp-link{flex:1}
   .fxp-node{display:flex;flex-direction:column;align-items:center;gap:6px;width:92px;text-align:center}
   .fxp.mini .fxp-node{width:auto;flex:0 0 auto}
-  .fxp-orb{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:rgba(10,13,32,.8);border:1px solid var(--edge-2);color:var(--text-3);font-size:14px;transition:all .3s var(--ease)}
+  .fxp-orb{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--abyss-2);border:1px solid var(--edge-2);color:var(--text-3);font-size:14px;transition:all .3s var(--ease)}
   .fxp.mini .fxp-orb{width:20px;height:20px;font-size:10px}
   .fxp.mini .fxp-label,.fxp.mini .fxp-cost{display:none}
   .fxp-label{font-size:11.5px;color:var(--text-3);font-weight:600;line-height:1.25}

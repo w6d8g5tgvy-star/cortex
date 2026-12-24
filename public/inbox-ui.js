@@ -11,7 +11,7 @@
   .ib-row:hover{background:var(--glass-hover)}.ib-row.on{background:var(--accent-soft);border-color:var(--edge-2)}
   .ib-row .l{display:flex;gap:8px;align-items:center}.ib-row b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
   .ib-row small,.ib-row p{display:block;margin:2px 0 0;font-size:12.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ib-new{flex:none;min-width:20px;padding:1px 6px;border-radius:99px;background:var(--violet);color:#fff;font-size:11px;font-weight:700;text-align:center}
+  .ib-new{flex:none;min-width:20px;padding:1px 6px;border-radius:99px;background:var(--badge);color:#fff;font-size:11px;font-weight:700;text-align:center}
   .ib-head{padding:14px 18px;border-bottom:1px solid var(--edge);display:flex;gap:10px;align-items:center}
   .ib-head .t{flex:1;min-width:0}.ib-head h2{margin:0;font-size:17px;overflow-wrap:anywhere}.ib-head .s{font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
   .ib-info{border-bottom:1px solid var(--edge);padding:0 18px;font-size:13px;max-height:42%;overflow:auto;flex:none}.ib-info summary{cursor:pointer;padding:9px 0;color:var(--text-2)}
@@ -31,7 +31,7 @@
   .ib-row:focus-visible,.ib .btn:focus-visible,.ib-info summary:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
   @media (max-width:900px){
     .ib{grid-template-columns:minmax(0,1fr)}.ib:not(.has-sel) .ib-chat,.ib.has-sel .ib-side{display:none}.ib-back{display:inline-flex;min-width:44px;min-height:44px}
-    .ib-m{max-width:92%}.ib-row{min-height:44px}.ib-foot .btn,.ib-warn .btn{min-height:44px}.ib-foot textarea{font-size:16px}
+    .ib-m{max-width:92%}.ib-row,.ib .btn,.ib-top .btn,.ib-warn .btn,.ib .seg button,.ib select.input,.ib input.input{min-height:44px}.ib-info summary{padding:13px 0}.ib textarea,.ib select.input,.ib input.input{font-size:16px}
   }
   @media (max-width:760px){.ib{height:calc(100dvh - 250px)}body.ib-open .page-head{display:none}body.ib-open #main{padding-bottom:6px}body.ib-open .ib{height:calc(100dvh - 156px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:280px}.ib-head,.ib-foot{padding:10px 12px}.ib-log{padding:12px}.ib-info{padding:0 12px}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);

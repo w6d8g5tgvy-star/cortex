@@ -16,7 +16,7 @@
   .jb{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--edge,rgba(255,255,255,.08));margin-top:8px}
   .jb.ask{border-color:rgba(124,92,255,.6);box-shadow:inset 0 0 0 1px rgba(124,92,255,.2)}
   .jb .grow{flex:1;min-width:0}.jb .st{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--edge-2,rgba(255,255,255,.15));white-space:nowrap}
-  .jb .st.running{color:#47e3ff;border-color:rgba(71,227,255,.5)}.jb .st.done{color:#3ee08f}.jb .st.error{color:#ff8c8c}
+  .jb .st.running{color:var(--cyan);border-color:rgba(71,227,255,.5)}.jb .st.done{color:var(--ok)}.jb .st.error{color:var(--bad)}
   .jb-btns{display:flex;gap:6px;flex-shrink:0}
   @media (max-width:640px){.jb-row{grid-template-columns:1fr}.jb{flex-wrap:wrap}.dv-qr{float:none;margin:0 0 8px}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
