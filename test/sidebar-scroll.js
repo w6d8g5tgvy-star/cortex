@@ -19,6 +19,7 @@ if (env.SIDEBAR_FEW) SIZES.length = 2; else SIZES.push([1920, 1080, 150], [1920,
 const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 400]];
 
 (async () => {
+  if (typeof WebSocket === 'undefined') { console.log('NOT TESTED: driving a browser needs Node 22 or newer, so the sidebar was not checked'); return; }
   if (!browser) { console.log('NOT TESTED: no Edge or Chrome on this computer, so the sidebar was not checked'); return; }
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')); const port = 47500 + Math.floor(Math.random() * 90); const base = `http://127.0.0.1:${port}`;
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', path.join(T, 'v'), '--port', String(port)], { stdio: 'ignore' });

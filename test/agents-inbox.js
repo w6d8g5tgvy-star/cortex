@@ -12,6 +12,7 @@ const browser = [env.CORTEX_TEST_BROWSER, ...[env['ProgramFiles(x86)'], env.Prog
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'].find((f) => f && fs.existsSync(f));
 
 (async () => {
+  if (typeof WebSocket === 'undefined') { console.log('NOT TESTED: driving a browser needs Node 22 or newer, so the Agents page was not checked'); return; }
   if (!browser) { console.log('NOT TESTED: no Edge or Chrome on this computer, so the Agents page was not checked'); return; }
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-')); const V = path.join(T, 'v'); const port = 47800 + Math.floor(Math.random() * 90); const base = `http://127.0.0.1:${port}`;
   const store = new Store(V); store.create('project', { title: 'Shop' });
