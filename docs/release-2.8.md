@@ -1,6 +1,7 @@
 # Cortex 2.8: release notes and go/no-go
 
-Status on Dec 24, 2026: finished on the `exec-2.8` branch on one Windows PC. Not pushed, not released.
+Status on Dec 24, 2026: finished on the `exec-2.8` branch and tested on one Windows PC. The Linux tests have not passed yet.
+Not released.
 
 ## What is new since 2.7.1
 
@@ -17,7 +18,8 @@ Status on Dec 24, 2026: finished on the `exec-2.8` branch on one Windows PC. Not
   replace a change you have not seen.
 - **Easier to read and tap:** stronger text colours in the light and dark theme, and a phone menu (More) that lists every
   section.
-- **Small fixes:** the sidebar scrolls in short windows, and the connector says clearly that it has no sign-in page.
+- **Side menu:** scrolls up and down, so every section can be reached in a short window. 2.7.1 as released cannot do this.
+- **Small fixes:** Agents and Chat link to each other, the title in the top bar is no longer cut off, and the connector says clearly that it has no sign-in page.
 
 ## What was checked
 
@@ -34,11 +36,12 @@ Status on Dec 24, 2026: finished on the `exec-2.8` branch on one Windows PC. Not
 
 | Open item | Why | Risk if released without it |
 | --- | --- | --- |
-| Linux | needs the branch pushed so GitHub can run the tests | Linux users could hit a bug first |
+| Linux | GitHub runs these tests on the pushed branch (Node 18 and 22); no result yet | Linux users could hit a bug first |
 | Two physical computers | only one is available here | sync was tested between two copies on one PC only |
 | Restore from a backup kept off this PC | needs a second place chosen by the user | a lost PC is not proven recoverable |
 | A real agent working under the new grant rules | the Claude command on this PC is signed out, and it uses allowance | a real job could still stop on something untested |
 | ChatGPT running a goal from start to end | needs the item above | full automation by ChatGPT is not proven, and must not be claimed |
+| A physical phone with its keyboard open | only phone sizes in a desktop browser were tested | the text box could be partly covered |
 | A really full disk, a power cut | failures were simulated | low |
 
 ## Releasing
