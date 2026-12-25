@@ -37,12 +37,12 @@ const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 
     const tab = async () => {
       // own context per tab: a browser allows six connections per address, and every Cortex page keeps one open
       const { browserContextId } = await send('Target.createBrowserContext'); const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }); const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-      const c = (m, p) => send(m, p, sessionId); await c('Page.enable'); await c('Network.enable'); await c('Network.setBypassServiceWorker', { bypass: true }); await c('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const c = (m, p) => send(m, p, sessionId); await c('Page.enable'); await c('Page.addScriptToEvaluateOnNewDocument', { source: "try { if (location.search.includes('tour')) localStorage.removeItem('cortex.tourDone'); else localStorage.setItem('cortex.tourDone', '1'); } catch { }" }); /* the welcome tour lies over the page: only shown where it is part of the check */ await c('Network.enable'); await c('Network.setBypassServiceWorker', { bypass: true }); await c('Emulation.setFocusEmulationEnabled', { enabled: true });
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300)); return r.result.value; };
       const t = { c, js };
-      t.size = async ([w, h, z], touch) => {
+      t.size = async ([w, h, z], touch, tour) => {
         await c('Emulation.setDeviceMetricsOverride', { width: Math.round(w * 100 / z), height: Math.round(h * 100 / z), deviceScaleFactor: z / 100, mobile: false }); await c('Emulation.setTouchEmulationEnabled', { enabled: !!touch });
-        await c('Page.navigate', { url: base + '/?r=' + Math.random() + '#/settings' });
+        await c('Page.navigate', { url: base + (tour ? '/?tour=' : '/?r=') + Math.random() + '#/settings' });
         let ready = false; for (let i = 0; i < 150 && !ready; i++) { ready = await js(`document.readyState==='complete' && document.querySelectorAll('#nav [data-go]').length>10 && document.querySelector('#main').children.length>0`).catch(() => false); if (!ready) await wait(100); }
         if (!ready) throw new Error(`the page did not load at ${w}x${h} ${z}%: ` + await js(`[document.readyState, document.querySelectorAll('#nav [data-go]').length, document.querySelector('#main')&&document.querySelector('#main').scrollHeight, location.href].join(' ')`).catch(String));
         // a long page at every size, so scrolling it can be checked
@@ -52,7 +52,14 @@ const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 
         const shown=(e)=>{const r=R(e); if(r.t<-0.6||r.b>innerHeight+0.6||r.t<dock.t-0.6||r.b>dock.b+0.6||r.l<dock.l-0.6||r.r>dock.r+0.6)return false; if(nav.contains(e)&&(r.t<n.t-0.6||r.b>n.b+0.6||r.l<n.l-0.6||r.r>n.r+0.6))return false; const x=document.elementFromPoint((r.l+r.r)/2,(r.t+r.b)/2); return !!x&&e.contains(x);};
         const b=[...nav.querySelectorAll('[data-go]')]; const a=document.activeElement;
         return {css:innerWidth+'x'+innerHeight, names:b.map(e=>e.dataset.go), shown:b.filter(shown).map(e=>e.dataset.go), top:nav.scrollTop, left:nav.scrollLeft, max:nav.scrollHeight-nav.clientHeight, maxX:nav.scrollWidth-nav.clientWidth, page:D.scrollTop+document.body.scrollTop, pageMax:D.scrollHeight-innerHeight, main:$('#main').scrollTop, theme:shown($('#theme-btn')), spill:Math.round(Math.max(0,...[...b,$('#theme-btn')].map(e=>(nav.contains(e)&&getComputedStyle(nav).overflowY!=='visible'?Math.min(R(e).b,n.b):R(e).b)-dock.b))), focus:a&&a.dataset?a.dataset.go||a.id:'', focusShown:!!a&&a!==document.body&&shown(a), focusRing:!!a&&a!==document.body&&(()=>{const r=R(a);return !nav.contains(a)||(r.t-4>=n.t-0.6&&r.b+4<=n.b+0.6&&r.l-4>=n.l-0.6&&r.r+4<=n.r+0.6);})(), marker:(()=>{const e=nav.querySelector('.active');return !e||n.l<=R(e).l-11.4;})(), cut:b.filter(e=>{const s=e.querySelector('span');return s.scrollWidth>s.clientWidth+1&&getComputedStyle(s).overflow!=='visible'||R(s).r>R(e).r+0.6;}).map(e=>e.dataset.go), w:R(b[0]).w, nx:(n.l+n.r)/2, ny:Math.min(innerHeight-8,(n.t+Math.min(n.b,dock.b))/2), mx:(R($('#main')).l+R($('#main')).r)/2, my:innerHeight/2, hash:location.hash}; })()`);
-      t.wheel = async (x, y, dy, dx = 0) => { await c('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy }); let last; for (let i = 0; i < 40; i++) { await wait(50); const s = JSON.stringify(await js(`[document.querySelector('#nav').scrollTop,document.querySelector('#nav').scrollLeft,document.querySelector('#main').scrollTop]`)); if (s === last && i > 2) break; last = s; } };
+      // One turn of the wheel. Where there is room to scroll, wait for it to begin (up to 5 s: a busy computer draws late), then until it rests.
+      t.wheel = async (x, y, dy, dx = 0) => {
+        const pos = () => js("JSON.stringify([document.querySelector('#nav').scrollTop,document.querySelector('#nav').scrollLeft,document.querySelector('#main').scrollTop])"); const before = await pos();
+        const room = await js(`(()=>{const h=document.elementFromPoint(${x},${y}),e=h&&h.closest('#nav,#main');return !!e&&(${dy}>0?e.scrollHeight-e.clientHeight-e.scrollTop>1:${dy}<0&&e.scrollTop>0)})()`);
+        await c('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy });
+        if (room) for (let i = 0; i < 100 && (await pos()) === before; i++) await wait(50);
+        let last; let same = 0; for (let i = 0; i < 80 && same < 3; i++) { await wait(50); const s = await pos(); same = s === last ? same + 1 : 0; last = s; }
+      };
       t.key = async (key, shift) => { const k = { Tab: 9, Enter: 13 }[key]; const p = { key, code: key, windowsVirtualKeyCode: k, modifiers: shift ? 8 : 0 }; await c('Input.dispatchKeyEvent', { type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', ...p, ...(key === 'Enter' ? { text: '\r' } : {}) }); await c('Input.dispatchKeyEvent', { type: 'keyUp', ...p }); };
       return t;
     };
@@ -98,7 +105,7 @@ const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 
     // phones and high zoom: a bar with the main parts and More, which opens the whole menu
     const phone = [];
     for (const size of PHONE) {
-      await t.size(size); const names = (await t.see()).names;
+      await t.size(size, false, true); for (let i = 0; i < 100 && !(await t.js("!!document.querySelector('#tour')")); i++) await wait(100); need(await t.js("!!document.querySelector('#tour')"), 'the welcome tour is open, as for a new user'); const names = (await t.see()).names;
       const bar = await t.js(`(()=>{const d=document.querySelector('#dock').getBoundingClientRect();return [...document.querySelectorAll('#tabs button')].map(e=>{const r=e.getBoundingClientRect(),s=e.querySelector('span');return {n:e.dataset.go||e.dataset.menu,in:r.left>=d.left&&r.right<=d.right+0.6&&r.bottom<=innerHeight,h:r.height,cut:s.scrollWidth>s.clientWidth+1}})})()`);
       need(bar.map((b) => b.n).join() === 'home,projects,board,agents,more', `phone bar ${size}: ${bar.map((b) => b.n)}`); need(bar.every((b) => b.in && b.h >= 44 && !b.cut), `phone bar ${size}: ${JSON.stringify(bar)}`);
       const click = async (sel) => { const p = await t.js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,hit:e.contains(document.elementFromPoint(x,y))}})()`); if (!p.hit) return false; for (const type of ['mousePressed', 'mouseReleased']) await t.c('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 }); await wait(120); return true; };
