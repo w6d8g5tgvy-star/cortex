@@ -37,7 +37,7 @@
     if (t.codex && t.codex.installed) opts.push(['codex:', 'Codex (its default model)']);
     const none = !(t.claude && t.claude.installed) && !(t.codex && t.codex.installed);
     const pick = remembered('model', 'auto');
-    main.innerHTML = `<div class="page-head"><h1>Chat</h1><p class="muted small">Talk to Claude Code or Codex on this computer. Every chat knows your project's instructions, memories and open tasks, and you can switch models mid-conversation without losing the thread.</p></div>
+    main.innerHTML = `<div class="page-head"><h1>Chat</h1><p class="muted small">Talk to Claude Code or Codex on this computer. Every chat knows your project's instructions, memories and open tasks, and you can switch models mid-conversation without losing the thread. To talk to an agent about its task, use <a href="#/agents">Agents</a>.</p></div>
       <div class="ch-wrap">
         <div class="panel ch-list"><div class="ch-row"><select id="ch-proj" style="flex:1"><option value="">No project</option>${projects().map((p) => `<option value="${esc(slug(p))}" ${slug(p) === remembered('project', '') ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select><button class="btn sm" id="ch-new">+ New</button></div><div id="ch-items"></div>
           <p class="small muted" style="margin-top:12px">${esc(C.data.notSupported || '')}</p></div>
