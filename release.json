@@ -1,7 +1,7 @@
 {
-  "version": "2.7.1",
+  "version": "2.8.0",
   "branch": "main",
   "url": "https://codeload.github.com/w6d8g5tgvy-star/cortex/tar.gz/refs/heads/main",
-  "notes": "Cortex 2.7.1: security fix. Work that an AI asks for (jobs launched through agent_launch, jobs approved by a grant, goal runs, and jobs on your other computers) no longer inherits the \"skip all permission checks\" setting; it runs with \"accept edits\" at most, so Codex jobs no longer get --dangerously-bypass-approvals-and-sandbox. Agents you launch yourself from the dashboard keep your setting. The permissions overview shows the mode AI-requested work gets.",
-  "date": "2026-12-04"
+  "notes": "Cortex 2.8: the Agents page opens with your tasks, and you can chat with the agent each task is assigned to, on the computer or the phone. Goals can have ordered steps. Agents you allowed run only the commands their grant names. A crash or restart no longer starts the same agent twice. Saving is safer, and big shared files sync in parts. The side menu scrolls, the phone has a More menu, and text is easier to read in both themes. Pages no longer stay blank on a slow computer.",
+  "date": "2026-12-25T02:20:44.308Z"
 }
