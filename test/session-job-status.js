@@ -3,10 +3,10 @@
 // ("waiting"), a missing or an unknown status keep it running, on this computer and on paired ones. Real Cortex server
 // and real paired runner; the agent is a fake CLI that ends when the test says so (no AI).
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
 const { jobStatus, clipStep } = require('../src/session-job-status');
 const jobs = require('../src/jobs');
 const sessions = require('../src/sessions');
@@ -38,13 +38,13 @@ const t=setInterval(()=>{if(!fs.existsSync(f))return;clearInterval(t);const bad=
   const vault = path.join(tmp, 'vault'); const work = path.join(tmp, 'work'); fs.mkdirSync(work);
   fs.mkdirSync(path.join(vault, '.cortex'), { recursive: true });
   fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: !!lanIp, token: 'test-token-123' }, agents: { enabled: true, folders: [work] }, updates: { auto: false } }));
-  const port = 47000 + Math.floor(Math.random() * 1000); const base = `http://127.0.0.1:${port}`;
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } });
+  const port = freePort(); const base = `http://127.0.0.1:${port}`;
+  const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } });
   const post = async (url, body) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
   const job = (id) => jobs.get(vault, id);
   const startJob = async (word) => { const j = await post(base + '/api/jobs', { prompt: `Wait for gate-${word}` }); return until(word + ' to start', () => { const x = job(j.id); return x.status === 'running' && x.runId && (sessions.get(vault, x.runId) || {}).model === 'fake-model' && x; }); };
   try {
-    await until('the server', async () => { try { return (await fetch(base + '/api/state')).ok; } catch { return false; } });
+    await serverReady(srv, base + '/api/state');
 
     let j = await startJob('pause');
     sessions.upsert(vault, j.runId, { status: 'needs-you', step: 'Waiting for your approval: ' + 'y'.repeat(600) });

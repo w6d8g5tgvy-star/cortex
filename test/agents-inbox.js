@@ -3,6 +3,7 @@
 // temp vault, at desktop and phone size: reading, sending, drafts, reload, reassignment while typing, no connection.
 // INBOX_SHOTS=<folder> saves screenshots.
 const assert = require('assert'); const fs = require('fs'); const os = require('os'); const path = require('path');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const { spawn } = require('child_process');
 const { Store } = require('../src/store'); const agents = require('../src/agents'); const sessions = require('../src/sessions'); const threads = require('../src/task-threads');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -14,17 +15,17 @@ const browser = [env.CORTEX_TEST_BROWSER, ...[env['ProgramFiles(x86)'], env.Prog
 (async () => {
   if (typeof WebSocket === 'undefined') { console.log('NOT TESTED: driving a browser needs Node 22 or newer, so the Agents page was not checked'); return; }
   if (!browser) { console.log('NOT TESTED: no Edge or Chrome on this computer, so the Agents page was not checked'); return; }
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-')); const V = path.join(T, 'v'); const port = await new Promise((r) => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); const base = `http://127.0.0.1:${port}`;
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-')); const V = path.join(T, 'v'); const port = freePort(); const base = `http://127.0.0.1:${port}`;
   const store = new Store(V); store.create('project', { title: 'Shop' });
   sessions.upsert(V, 'cc-aaa', { agent: 'claude-code', status: 'working', step: 'Checking the small files', title: 'Sync work' }, { kind: 'step', text: 'Checking the small files' }); sessions.upsert(V, 'mcp-1', { agent: 'openai-mcp Codex', status: 'waiting', step: 'Idle', title: 'Codex chat' });
   const mk = (title, m = {}) => store.create('task', { title, project: 'shop', status: 'doing', ...m }).id;
   const A = mk('File sync', { assignee: 'claude-code', owner_session: 'cc-aaa', body: 'Check **both** directions. <img src=x onerror="window.pwned=1">' }); const B = mk('Phone layout <img src=x onerror="window.pwned=1">', { assignee: 'openai-mcp Codex' }); const N = mk('Nobody has this');
   for (let i = 0; i < 25; i++) mk('Other task ' + i);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', V, '--port', String(port)], { stdio: 'ignore' });
+  const srv = spawnServer(['serve', '--vault', V, '--port', String(port)]);
   const br = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(T, 'p')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-features=BackForwardCache', 'about:blank'], { stdio: 'ignore' });
   let ws;
   try {
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await wait(250); }
+    await serverReady(srv, base + '/healthz');
     if (srv.exitCode !== null) throw new Error('the test server did not start (exit ' + srv.exitCode + ')'); // never test another program on the same port
     const pf = path.join(T, 'p', 'DevToolsActivePort'); for (let i = 0; i < 80 && !fs.existsSync(pf); i++) await wait(250); await wait(200);
     const [dport, dpath] = fs.readFileSync(pf, 'utf8').trim().split('\n');

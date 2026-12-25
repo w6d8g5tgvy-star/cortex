@@ -1,6 +1,7 @@
 'use strict';
 // SmartSave: autosave, backups and recovery. No AI calls anywhere in these tests.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -316,12 +317,12 @@ function mk(name, extra = {}) {
     fs.mkdirSync(path.join(vault, '.cortex'), { recursive: true });
     fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: true }, agents: { enabled: true, folders: [work] } }));
     const { Store } = require('../src/store'); const st = new Store(vault); st.create('project', { title: 'Shop', folder: proj });
-    const port = 44000 + Math.floor(Math.random() * 1000);
-    const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore' });
+    const port = freePort();
+    const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)]);
     const base = `http://127.0.0.1:${port}`;
     const J = async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
     const post = (p, b) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+    await serverReady(srv, base + '/api/state');
     try {
       const pv = await J(await fetch(base + '/api/smartsave/preview?project=shop'));
       assert.equal(pv.included, 25); assert.ok(pv.skipped.some((x) => x.path === '.env'));

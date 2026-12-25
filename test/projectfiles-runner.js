@@ -3,8 +3,8 @@
 // converge, an edit-vs-edit conflict keeps both versions on both sides, round two is a no-op, only computer keys get in,
 // and client paths are never trusted.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const pf = require('../src/projectfiles');
 const { Store } = require('../src/store');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -15,12 +15,12 @@ const E = (s) => Buffer.from(s);
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pfr-'));
   const main = path.join(T, 'main'); const R = path.join(T, 'runner-sync');
   new Store(main).create('project', { title: 'Shop' }); // slug: shop
-  const port = 42000 + Math.floor(Math.random() * 1000); const base = `http://127.0.0.1:${port}`;
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', main, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort(); const base = `http://127.0.0.1:${port}`;
+  const srv = spawnServer(['serve', '--vault', main, '--port', String(port)]);
   process.env.CORTEX_RUNNER_HOME = path.join(T, 'runner-home');
   const rc = require('../src/runner-client');
   try {
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+    await serverReady(srv, base + '/api/state');
     const code = async (kind) => (await (await fetch(base + '/api/devices/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) })).json()).code;
     const conf = await rc.pair({ hub: base, code: await code('computer'), name: 'Laptop', folders: [T] });
     const sync = async () => (await rc.syncOnce(conf, R, () => {})).projectFiles;

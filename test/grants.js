@@ -2,6 +2,7 @@
 // 2.7 scoped revocable grants: user-only creation, project/computer/model/tool allowlists, concurrency and daily quota,
 // time ceiling, expiry, revocation, require-grant mode, auto-approve inside scope, and the HTTP API's local-only rule.
 const assert = require('assert');
+const { freePort } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -97,7 +98,7 @@ const launch = (args, agent = 'connector app') => tool('agent_launch').run(args,
 
   // HTTP: creating a grant is local-only; a forwarded (tunnel) request is not local.
   const { startServer } = require('../src/server');
-  const port = 7900 + Math.floor(Math.random() * 80);
+  const port = freePort();
   const srv = await startServer({ store, port, host: '127.0.0.1' });
   const req = (method, p, body, headers = {}) => new Promise((res, rej) => {
     const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { 'content-type': 'application/json', ...headers } }, (x) => { let s = ''; x.on('data', (c) => (s += c)); x.on('end', () => res({ status: x.statusCode, body: s })); });

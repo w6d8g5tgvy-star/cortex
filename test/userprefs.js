@@ -1,8 +1,8 @@
 'use strict';
 // Timeline filters (#36), feedback → proposals (#39), learned preferences you can forget (#14), shortcuts (#37).
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const up = require('../src/userprefs');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -40,10 +40,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.throws(() => up.addFeedback(st, {}), /thumbs/);
   ok('three thumbs-down about the same thing become an improvement proposal (to be tested); feedback is optional and redacted');
 
-  const port = 41000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)]);
   const base = `http://127.0.0.1:${port}`; const post = async (pp, b) => (await fetch(base + pp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).json();
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     await post('/api/shortcuts', { name: 'Save shop', text: 'save shop' });
     await post('/api/shortcuts', { name: 'Morning', text: 'continue my work on shop' });

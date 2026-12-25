@@ -1,8 +1,8 @@
 'use strict';
 // Automatic troubleshooting (2.2 #25): detects problems, explains them, and one-click fixes work.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
@@ -15,10 +15,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const d0 = JSON.parse(fs.readFileSync(path.join(vault, '.cortex', 'devices.json'), 'utf8')); d0.devices[0].lastSeen = '2026-01-01T00:00:00Z'; fs.writeFileSync(path.join(vault, '.cortex', 'devices.json'), JSON.stringify(d0));
   const st = JSON.parse('{"projects":{},"queue":[{"target":"bad","ws":"x","id":"y"}],"targets":{"bad":{"lastError":"EEXIST: file already exists","failures":3,"nextTry":9999999999999}}}');
   fs.mkdirSync(path.join(vault, '.cortex', 'smartsave'), { recursive: true }); fs.writeFileSync(path.join(vault, '.cortex', 'smartsave', 'state.json'), JSON.stringify(st));
-  const port = 42000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, HOME: home, USERPROFILE: home, CORTEX_CLAUDE_BIN: fake } });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, HOME: home, USERPROFILE: home, CORTEX_CLAUDE_BIN: fake } });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     // the server repairs missing hooks on startup only if they were installed before; make sure they're absent now
     const sf = path.join(home, '.claude', 'settings.json'); if (fs.existsSync(sf)) fs.rmSync(sf);

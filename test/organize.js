@@ -3,8 +3,8 @@
 // inbox files and task priorities; nothing changes until approved; dismissals stick; only safe kinds may auto-apply;
 // nothing is deleted; changes go through normal edits (undo works).
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const org = require('../src/organize');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -72,10 +72,10 @@ const age = (st, id, iso) => { const f = st.fileOf(id); fs.writeFileSync(f, fs.r
   ok('automatic tidy-up: only tags, related links, filing and inbox files can run on their own');
 
   // server + page
-  const port = 46100 + Math.floor(Math.random() * 800);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)]);
   const baseUrl = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(baseUrl + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, baseUrl + '/api/state');
   try {
     const g = await (await fetch(baseUrl + '/api/organize')).json(); assert.ok(Array.isArray(g.suggestions) && g.safeAuto.includes('tag'));
     const au = await (await fetch(baseUrl + '/api/organize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'auto', auto: ['tag', 'priority'] }) })).json();

@@ -3,6 +3,7 @@
 // wheel, by touch and with the keyboard at short and normal heights, several widths and zoom levels, and the page itself
 // scrolls on its own. SIDEBAR_SHOW=1 prints what was measured for every size instead of stopping at the first problem.
 const assert = require('assert'); const fs = require('fs'); const os = require('os'); const path = require('path');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const { spawn } = require('child_process');
 const SHOW = !!process.env.SIDEBAR_SHOW; let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,12 +22,12 @@ const PHONE = [[375, 812, 100], [760, 500, 100], [1280, 720, 200], [1280, 1024, 
 (async () => {
   if (typeof WebSocket === 'undefined') { console.log('NOT TESTED: driving a browser needs Node 22 or newer, so the sidebar was not checked'); return; }
   if (!browser) { console.log('NOT TESTED: no Edge or Chrome on this computer, so the sidebar was not checked'); return; }
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')); const port = await new Promise((r) => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); const base = `http://127.0.0.1:${port}`;
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', path.join(T, 'v'), '--port', String(port)], { stdio: 'ignore' });
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')); const port = freePort(); const base = `http://127.0.0.1:${port}`;
+  const srv = spawnServer(['serve', '--vault', path.join(T, 'v'), '--port', String(port)]);
   const br = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(T, 'p')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-features=BackForwardCache', 'about:blank'], { stdio: 'ignore' });
   let ws;
   try {
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await wait(250); }
+    await serverReady(srv, base + '/healthz');
     if (srv.exitCode !== null) throw new Error('the test server did not start (exit ' + srv.exitCode + ')'); // never test another program on the same port
     const pf = path.join(T, 'p', 'DevToolsActivePort'); for (let i = 0; i < 80 && !fs.existsSync(pf); i++) await wait(250); await wait(200);
     const [dport, dpath] = fs.readFileSync(pf, 'utf8').trim().split('\n');

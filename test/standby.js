@@ -2,8 +2,8 @@
 // Standby host (2.2): a paired computer keeps a copy of the main vault, serves it while the main computer is off,
 // and hands its changes back when the main computer returns. Edits made in both places keep both versions.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const sb = require('../src/standby');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -42,11 +42,11 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
     const vault = path.join(T, 'main'); const { Store } = require('../src/store'); const st = new Store(vault);
     fs.mkdirSync(path.join(vault, '.cortex'), { recursive: true }); fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: true, token: 'legacy-token-123' } }));
     st.create('project', { title: 'Shop' }); const note = st.create('note', { title: 'Plan', body: 'v1', project: 'shop' }); note.path = note.id + '.md';
-    const port = 41000 + Math.floor(Math.random() * 1000); const sport = port + 1000;
-    const startMain = () => spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore' });
+    const port = freePort(); const sport = freePort();
+    const startMain = () => spawnServer(['serve', '--vault', vault, '--port', String(port)]);
     const up = async (u) => { for (let i = 0; i < 80; i++) { try { if ((await fetch(u + '/api/state')).ok) return true; } catch { /* starting */ } await sleep(250); } return false; };
     let main = startMain(); const base = `http://127.0.0.1:${port}`; const remote = `http://${lanIp}:${port}`;
-    await up(base);
+    await serverReady(main, base + '/api/state');
     process.env.CORTEX_RUNNER_HOME = path.join(T, 'runner');
     const rc = require('../src/runner-client');
     const quiet = () => {};
@@ -76,7 +76,7 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
       ok('standby: when the main computer goes off, this computer serves Cortex with a "standby copy" banner');
 
       fs.writeFileSync(path.join(vault, note.path), fs.readFileSync(path.join(vault, note.path), 'utf8').replace('v1', 'v2 home'));
-      main = startMain(); await up(base);
+      main = startMain(); await serverReady(main, base + '/api/state');
       await once();
       assert.ok(!rc.SB.child, 'standby stops serving when the main computer is back');
       const st2 = new Store(vault);

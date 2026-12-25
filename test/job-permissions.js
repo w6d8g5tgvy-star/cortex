@@ -3,6 +3,7 @@
 // it needed (2.8, docs/design-2.8-grant-permissions.md). Real Cortex server, the job's own Cortex MCP server process,
 // a fake agent that records the arguments it was started with and can end with permission_denials. No AI is used.
 const assert = require('assert'); const fs = require('fs'); const os = require('os'); const path = require('path');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const { spawn } = require('child_process');
 const JP = require('../src/job-permissions');
 const G = require('../src/grants');
@@ -80,9 +81,9 @@ const deny=[{tool_name:'Bash',tool_use_id:'t1',tool_input:{command:'ollama list'
 const res=w==='blocked'?{type:'result',subtype:'success',is_error:false,result:'',permission_denials:deny}:w==='partly'?{type:'result',subtype:'success',is_error:false,result:'Did the part I could',permission_denials:deny.slice(0,1)}:{type:'result',subtype:'success',is_error:false,result:'Done '+w};
 console.log(JSON.stringify({type:'system',subtype:'init',model:'fake-model'}));setTimeout(()=>{console.log(JSON.stringify(res));process.exit(0);},300);});
 `, { mode: 0o755 });
-    const port = 47900 + Math.floor(Math.random() * 90); const base = `http://127.0.0.1:${port}`;
-    const srv = spawn(process.execPath, [BIN, 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } }); procs.add(srv);
-    await until('server', async () => { try { return (await fetch(base + '/api/state')).ok; } catch { return false; } });
+    const port = freePort(); const base = `http://127.0.0.1:${port}`;
+    const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } }); procs.add(srv);
+    await serverReady(srv, base + '/api/state');
     const argvOf = (w) => JSON.parse(fs.readFileSync(path.join(argsLog, w + '.json'), 'utf8'));
     const after = (argv, flag) => { const i = argv.indexOf(flag); const out = []; for (let k = i + 1; k < argv.length && !argv[k].startsWith('--'); k++) out.push(argv[k]); return out; };
     const done = (id) => until('job end', () => { const j = jobs.get(vault, id); return ['done', 'error', 'stopped'].includes(j.status) && j; });

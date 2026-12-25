@@ -5,8 +5,8 @@
 //   - path traversal on static files, upload names and shared project files cannot read or write outside their folders
 //   - owner-only settings (backup, restart, update) refuse non-local requests
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const http = require('http');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,9 +22,9 @@ const raw = (port, method, p, { headers = {}, body } = {}) => new Promise((resol
 (async () => {
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-')); const v = path.join(T, 'v');
   const st = new Store(v); st.create('project', { title: 'Shop' });
-  const port = 41000 + Math.floor(Math.random() * 900);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^CORTEX_/i.test(k))) });
-  for (let i = 0; i < 80; i++) { try { if ((await raw(port, 'GET', '/api/state')).status === 200) break; } catch { /* starting */ } await sleep(250); }
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)], { env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^CORTEX_/i.test(k))) });
+  await serverReady(srv, async () => (await raw(port, 'GET', '/api/state')).status === 200);
   const NONLOCAL = { 'X-Forwarded-For': '203.0.113.9' };
   try {
     assert.strictEqual((await raw(port, 'GET', '/api/state')).status, 200, 'local request works without a token');

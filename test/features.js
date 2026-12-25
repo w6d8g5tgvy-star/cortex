@@ -3,6 +3,7 @@
 // recall, save gate, phone approvals), launching agents (fake `claude` CLI), commands, Mind (fake site + fake
 // yt-dlp), add-only skills, connector link, templates, history, backups, health/gardener/briefing, search.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,7 +18,7 @@ const home = path.join(tmp, 'home');
 const codeA = path.join(tmp, 'code', 'alpha-app');
 fs.mkdirSync(codeA, { recursive: true });
 fs.mkdirSync(home, { recursive: true });
-const port = 21000 + Math.floor(Math.random() * 2000);
+const port = freePort();
 const base = `http://127.0.0.1:${port}`;
 const ENV = { ...process.env, HOME: home, USERPROFILE: home, CORTEX_ALLOW_PRIVATE_FETCH: '1', CORTEX_OLLAMA: 'http://127.0.0.1:1' };
 delete ENV.CORTEX_RUN_ID;
@@ -83,9 +84,8 @@ out({type:'result',subtype:'success',is_error:false,result:'Fixed the login bug 
   Object.assign(ENV, { CORTEX_CLAUDE_BIN: fakeClaude, CORTEX_YTDLP: fakeYt });
 
   // ---------- start Cortex ----------
-  const srv = spawn(process.execPath, [CLI, 'serve', '--vault', vault, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], env: ENV });
-  let srvOut = ''; srv.stdout.on('data', (d) => (srvOut += d)); srv.stderr.on('data', (d) => (srvOut += d));
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(200); }
+  const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: ENV });
+  await serverReady(srv, base + '/api/state');
 
   console.log('memory scopes');
   const A = await J(await post('/api/items', { kind: 'project', title: 'Alpha App', instructions: 'Always write tests first. ALPHA-RULE.', folder: codeA }));

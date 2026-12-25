@@ -3,8 +3,8 @@
 // from one app to others without overwriting your own entries, removes only what it added, health-checks servers
 // with a real MCP handshake, and the Settings panel works.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -61,10 +61,10 @@ if(m.method==='tools/list')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,res
 
   // server + Settings panel
   fs.writeFileSync(A.cursor.file, JSON.stringify({ mcpServers: { weather: { command: process.execPath, args: [srvFile], env: { WEATHER_API_KEY: 'super-secret-value-123' } } } }));
-  const port = 45900 + Math.floor(Math.random() * 90);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore', env: { ...process.env } });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env } });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     const g = await fetch(base + '/api/tools'); const gt = await g.text(); assert.equal(g.status, 200); assert.ok(!gt.includes('super-secret'));
     let chromium = null; try { ({ chromium } = require('playwright')); } catch { /* none */ }

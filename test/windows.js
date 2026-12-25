@@ -1,6 +1,7 @@
 'use strict';
 // Live view of AI windows. Rules everywhere; on Windows, real windows: covered, on top, minimized, closed.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -96,11 +97,11 @@ function openTestWindows() {
     const vault = path.join(tmp, 'vault');
     fs.mkdirSync(path.join(vault, '.cortex'), { recursive: true });
     fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ screen: { enabled: true } }));
-    const port = 19000 + Math.floor(Math.random() * 900);
+    const port = freePort();
     const base = `http://127.0.0.1:${port}`;
-    const srv = spawn(process.execPath, [path.join(ROOT, 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, USERPROFILE: path.join(tmp, 'home'), HOME: path.join(tmp, 'home') }, stdio: 'ignore' });
+    const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, USERPROFILE: path.join(tmp, 'home'), HOME: path.join(tmp, 'home') } });
     try {
-      for (let i = 0; i < 80; i++) { try { await fetch(base + '/api/state'); break; } catch { await sleep(250); } }
+      await serverReady(srv, base + '/api/state');
       const list = async () => (await (await fetch(base + '/api/windows')).json()).windows;
       let wl = await list();
       const a1 = wl.find((w) => w.id === A.id);

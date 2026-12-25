@@ -2,8 +2,8 @@
 // Unified AI conversations (#21): shared project context, automatic routing, continuation, model switching without
 // losing the thread, attachments, saving answers as memories, handoffs to other agents, and the Chat page.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const chat = require('../src/conversations');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -47,13 +47,13 @@ setTimeout(()=>console.log(JSON.stringify({type:'result',subtype:'success',resul
   const work = path.join(T, 'work'); fs.mkdirSync(work);
   const v2 = path.join(T, 'v2'); const st2 = new Store(v2); st2.create('project', { title: 'Shop' }); st2.create('note', { title: 'Payments', body: 'We use Stripe.', project: 'shop' });
   fs.mkdirSync(path.join(v2, '.cortex'), { recursive: true }); fs.writeFileSync(path.join(v2, '.cortex', 'settings.json'), JSON.stringify({ agents: { enabled: true, folders: [work] } }));
-  const port = 44000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v2, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin, CORTEX_CODEX_BIN: path.join(T, 'no-codex') } });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v2, '--port', String(port)], { env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin, CORTEX_CODEX_BIN: path.join(T, 'no-codex') } });
   const base = `http://127.0.0.1:${port}`;
   const post = async (b) => { const r = await fetch(base + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, j: await r.json() }; };
   const conv = async (id) => (await (await fetch(base + '/api/chat?id=' + id)).json()).conversation;
   const answer = async (id) => { for (let i = 0; i < 60; i++) { const x = await conv(id); const last = x.messages[x.messages.length - 1]; if (last.role === 'assistant' && !last.pending) return last; await sleep(250); } throw new Error('no answer'); };
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     const g = await (await fetch(base + '/api/chat')).json();
     assert.ok(g.tools.claude.installed && /can't be driven from here/.test(g.notSupported));

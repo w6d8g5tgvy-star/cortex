@@ -1,7 +1,7 @@
 'use strict';
 // A connected MCP app keeps its name after Cortex restarts (updates restart Cortex).
 const assert = require('assert');
-const { spawn } = require('child_process');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,10 +11,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-restart-'));
 const vault = path.join(tmp, 'vault');
 const home = path.join(tmp, 'home');
 fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-const port = 17000 + Math.floor(Math.random() * 2000);
+const port = freePort();
 const base = `http://127.0.0.1:${port}`;
-const start = () => spawn(process.execPath, [path.join(ROOT, 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, USERPROFILE: home, HOME: home }, stdio: 'ignore', windowsHide: true });
-const up = async () => { for (let i = 0; i < 80; i++) { try { await fetch(base + '/api/state'); return; } catch { await new Promise((r) => setTimeout(r, 250)); } } throw new Error('server did not start'); };
+const start = () => spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, USERPROFILE: home, HOME: home }, windowsHide: true });
 const down = (p) => new Promise((r) => { p.once('exit', r); p.kill(); });
 const rpc = async (body, sid) => {
   const r = await fetch(base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(sid ? { 'mcp-session-id': sid } : {}) }, body: JSON.stringify(body) });
@@ -23,7 +22,7 @@ const rpc = async (body, sid) => {
 
 (async () => {
   console.log('Restart');
-  let srv = start();
+  let srv = start(); const up = () => serverReady(srv, base + '/api/state');
   try {
     await up();
     const { sid } = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'restart-test', version: '1' } } });

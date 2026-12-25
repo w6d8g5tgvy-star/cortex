@@ -2,8 +2,8 @@
 // Built-in file editor (#35): stays inside the project, never opens secrets, keeps versions, refuses to overwrite
 // changes made on disk, compares and restores versions, phones read-only unless allowed, and the editor page works.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const fe = require('../src/fileeditor');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -55,12 +55,12 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
   const st = new Store(v); st.create('project', { title: 'Shop', folder: proj }); st.create('project', { title: 'Other', folder: T });
   fs.mkdirSync(path.join(v, '.cortex'), { recursive: true });
   fs.writeFileSync(path.join(v, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: true, token: 'tok-1234567890' }, agents: { enabled: true, folders: [proj] } }));
-  const port = 45000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)]);
   const base = `http://127.0.0.1:${port}`;
   const get = async (b, q, h = {}) => { const r = await fetch(`${b}/api/files?${new URLSearchParams(q)}`, { headers: h }); return { status: r.status, j: await r.json() }; };
   const post = async (b, body, h = {}) => { const r = await fetch(b + '/api/files', { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify(body) }); return { status: r.status, j: await r.json() }; };
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     assert.equal((await get(base, { project: 'other' })).status, 403, 'only allowed folders');
     const t = await get(base, { project: 'shop' }); assert.ok(t.j.canEdit && t.j.files.some((f) => f.path === 'README.md'));

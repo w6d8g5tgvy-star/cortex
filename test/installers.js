@@ -3,8 +3,9 @@
 // the code; pairing works before Node.js is even installed; the Linux installer runs end to end against a real
 // Cortex (download faked with a local copy of this repo); Windows/Mac files are checked for structure.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn, execFileSync, spawnSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { Store } = require('../src/store');
 const inst = require('../src/installers');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -74,10 +75,10 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
   // ---------- server ----------
   const v = path.join(T, 'v'); new Store(v);
   fs.mkdirSync(path.join(v, '.cortex'), { recursive: true }); fs.writeFileSync(path.join(v, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: true, token: 'tok-abcdefghijk' } }));
-  const port = 47900 + Math.floor(Math.random() * 90);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)]);
   const base = `http://127.0.0.1:${port}`; const hubUrl = lanIp ? `http://${lanIp}:${port}` : base;
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   let runnerPid = null;
   try {
     const page = await fetch(base + '/install'); assert.equal(page.status, 200); assert.match(await page.text(), /Download for Windows/);

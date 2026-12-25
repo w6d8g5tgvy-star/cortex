@@ -2,9 +2,9 @@
 // Big project files between a paired computer and the main Cortex: the request cap stays, files above it travel in
 // checked parts, several medium files never share one oversized request, and one refused file does not hold up the rest. Older versions: test/projectfiles-compat.js.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const crypto = require('crypto'); 
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const pf = require('../src/projectfiles');
 const sync = require('../src/projectfiles-sync');
 const { Store } = require('../src/store');
@@ -16,12 +16,12 @@ const MB = 1024 * 1024; const rnd = (n) => crypto.randomBytes(n); const sha = (b
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pfbig-'));
   const main = path.join(T, 'main'); const R = path.join(T, 'runner-sync');
   new Store(main).create('project', { title: 'Shop' });
-  const port = 48000 + Math.floor(Math.random() * 1000); const base = `http://127.0.0.1:${port}`;
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', main, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort(); const base = `http://127.0.0.1:${port}`;
+  const srv = spawnServer(['serve', '--vault', main, '--port', String(port)]);
   process.env.CORTEX_RUNNER_HOME = path.join(T, 'runner-home');
   const rc = require('../src/runner-client'); const realFetch = global.fetch; const link = require('../src/hublink'); const realRequest = link.request;
   try {
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+    await serverReady(srv, base + '/api/state');
     const pair = async (name) => rc.pair({ hub: base, code: (await (await fetch(base + '/api/devices/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"kind":"computer"}' })).json()).code, name, folders: [T] });
     const conf = await pair('Laptop'); const other = await pair('Other');
     const doSync = async () => (await rc.syncOnce(conf, R, () => {})).projectFiles;

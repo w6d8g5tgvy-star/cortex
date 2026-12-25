@@ -1,6 +1,7 @@
 'use strict';
 // End-to-end smoke test: MCP over stdio, MCP over HTTP, and the REST API, against a temp vault.
 const assert = require('assert');
+const { freePort } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,7 +9,7 @@ const { spawn } = require('child_process');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cortex.js');
 const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-test-'));
-const port = 17000 + Math.floor(Math.random() * 2000);
+const port = freePort();
 let passed = 0;
 const ok = (name) => { passed++; console.log('  ✓', name); };
 
@@ -85,7 +86,7 @@ const tool = async (c, name, args) => {
 
   console.log('HTTP server + MCP');
   const srv = spawn(process.execPath, [CLI, 'start', '--vault', vault, '--port', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((res) => srv.stdout.on('data', (d) => String(d).includes('running') && res()));
+  await new Promise((res, rej) => { srv.stdout.on('data', (d) => String(d).includes('running') && res()); srv.once('exit', (c) => rej(new Error('the test server stopped before it was running, exit ' + c))); });
   const base = `http://127.0.0.1:${port}`;
   const post = (body, headers = {}) => fetch(base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) });
   const r1 = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'http-agent' } } });

@@ -2,12 +2,13 @@
 // How AI apps get in, against a real server process: "not found" for sign-in (OAuth) lookups, the connector link as the
 // only key (anything else refused), the MCP handshake, and a log of refused attempts that holds nothing the caller sent.
 const assert = require('assert'); const fs = require('fs'); const http = require('http'); const os = require('os'); const path = require('path');
+const { freePort, serverReady } = require('./helpers/server');
 const { spawn } = require('child_process');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const V = fs.mkdtempSync(path.join(os.tmpdir(), 'caccess-')); const port = 47100 + Math.floor(Math.random() * 90); const logFile = path.join(V, '.cortex', 'connector-refused.json');
+  const V = fs.mkdtempSync(path.join(os.tmpdir(), 'caccess-')); const port = freePort(); const logFile = path.join(V, '.cortex', 'connector-refused.json');
   let srv; let said = '';
   const raw = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
     const q = http.request({ host: '127.0.0.1', port, path: p, method, agent: false, headers: { ...headers, ...(body ? { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'content-length': Buffer.byteLength(body) } : {}) } }, (s) => { let d = ''; s.on('data', (x) => { d += x; }); s.on('end', () => resolve({ status: s.statusCode, h: s.headers, text: d, json: (() => { try { return JSON.parse(d); } catch { return null; } })() })); });
@@ -16,8 +17,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const start = async () => {
     srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', V, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
     srv.stdout.on('data', (d) => { said += d; }); srv.stderr.on('data', (d) => { said += d; });
-    for (let i = 0; i < 80; i++) { try { if ((await raw('/healthz')).status === 200) return; } catch { /* starting */ } await wait(250); }
-    throw new Error('the server did not start');
+    srv.said = () => said; await serverReady(srv, async () => (await raw('/healthz')).status === 200);
   };
   const stop = async () => { if (srv && srv.exitCode === null) { const done = new Promise((r) => srv.once('exit', r)); srv.kill(); await done; } };
   const log = async () => { await wait(700); try { return JSON.parse(fs.readFileSync(logFile, 'utf8')); } catch { return []; } };

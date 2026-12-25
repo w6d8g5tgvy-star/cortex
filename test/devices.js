@@ -2,10 +2,10 @@
 // Devices and remote agent jobs: per-device pairing codes, least privilege for computer keys, approvals for agent
 // requests, duplicate and rate limits, and a real second-computer runner (with a fake Claude CLI, so no AI is used).
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
 const devices = require('../src/devices');
 const jobs = require('../src/jobs');
 
@@ -59,10 +59,10 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
     fs.writeFileSync(fakeBin, `#!/usr/bin/env node\nlet i='';process.stdin.on('data',d=>i+=d).on('end',()=>{console.log(JSON.stringify({type:'system',subtype:'init',model:'fake-model'}));setTimeout(()=>{console.log(JSON.stringify({type:'result',subtype:'success',result:'Fixed it. Brief had '+(i.includes('Cortex brief')?'the Cortex brief':'NO brief'),num_turns:2,total_cost_usd:0}));},300)});\n`, { mode: 0o755 });
     fs.mkdirSync(path.join(vault, '.cortex'), { recursive: true });
     fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: true, token: 'legacy-token-123' }, agents: { enabled: true, folders: [work] } }));
-    const port = 46000 + Math.floor(Math.random() * 1000);
-    const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } });
+    const port = freePort();
+    const srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } });
     const base = `http://127.0.0.1:${port}`; const remote = `http://${lanIp}:${port}`;
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+    await serverReady(srv, base + '/api/state');
     const J = (r) => r.json();
     try {
       const post = (url, body, headers = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body || {}) });

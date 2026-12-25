@@ -2,6 +2,7 @@
 // Integration QA for collaborative work: workspaces under real cross-process races, and the MCP tools that agents
 // actually call (project_file, workspace, team_*) wired together on one vault and one git project.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -159,11 +160,11 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=test', '-c',
     // agents OFF: the server's team loop must never start a real AI agent from a test
     settings.save(v, { ...settings.load(v), agents: { ...settings.load(v).agents, enabled: false, folders: [] } });
     const run = require('../src/team').createRun(s, { project: 'shop', workers: 1, tasks: [{ title: 'Cart totals' }] });
-    const port = 41000 + Math.floor(Math.random() * 1000);
-    const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore', windowsHide: true });
+    const port = freePort();
+    const srv = spawnServer(['serve', '--vault', v, '--port', String(port)], { windowsHide: true });
     const base = `http://127.0.0.1:${port}`;
     try {
-      for (let i = 0; i < 100; i++) { try { await fetch(base + '/api/health'); break; } catch { await new Promise((r) => setTimeout(r, 150)); } }
+      await serverReady(srv, base + '/healthz');
       const page = await fetch(base + '/'); const html = await page.text();
       assert(/collab-ui\.js/.test(html), 'Team page script included');
       assert.strictEqual((await fetch(base + '/collab-ui.js')).status, 200);

@@ -3,8 +3,9 @@
 // stands in for GitHub). Changes flow both ways, deletions follow, edits on both sides keep both versions, starter
 // notes don't duplicate, .cortex (settings, keys) is never uploaded, passwords in the address are refused.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const { Store } = require('../src/store');
 const cs = require('../src/cloudsync');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -56,10 +57,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // server: turn on from Settings API, pull a change made on the other computer
   const S2 = path.join(T, 'S'); new Store(S2);
-  const port = 45700 + Math.floor(Math.random() * 90);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', S2, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', S2, '--port', String(port)]);
   const base = `http://127.0.0.1:${port}`; const post = async (b) => { const r = await fetch(base + '/api/cloudsync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, j: await r.json() }; };
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     assert.equal((await post({ enabled: true, remote: 'https://me:ghp_secret@github.com/me/v.git' })).status, 400, 'a password or token in the address is refused');
     const on = await post({ enabled: true, remote, device: 'Server PC' }); assert.ok(on.j.status.ok, JSON.stringify(on.j));

@@ -5,6 +5,7 @@
 // owner pairing with the Key Vault setup code; owners can do main-computer things, other phones can't; /healthz; and
 // computers keep a two-way synced copy (first sync uploads the vault, conflicts keep both, .cortex stays local).
 const assert = require('assert');
+const { freePort, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const http = require('http');
 const { spawn } = require('child_process');
 const { Store } = require('../src/store');
@@ -85,17 +86,16 @@ function fakeAzure() {
   for (const k of [...az.docs.keys()]) az.docs.delete(k);
 
   // ---------- hosted server: restart safety, owner pairing, owner-only actions ----------
-  const port = 44700 + Math.floor(Math.random() * 90);
+  const port = freePort();
   const OWNER = 'CX-test-owner-setup-code-123';
   const henv = (vault) => ({ ...env, CORTEX_STORE: 'cosmos', COSMOS_ENDPOINT: az.url, COSMOS_DATABASE: 'cortex', CORTEX_VAULT: vault, PORT: String(port), CORTEX_OWNER_SETUP_CODE: OWNER, CORTEX_CONNECTOR_TOKEN: 'conn-token-from-key-vault' });
   const startHosted = (vault) => spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve'], { env: henv(vault), stdio: ['ignore', 'pipe', 'pipe'] });
   const base = `http://127.0.0.1:${port}`; const FWD = { 'X-Forwarded-For': '203.0.113.9' }; // like Azure's front end: never "this computer"
-  const up = async () => { for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/healthz')).ok) return true; } catch { /* starting */ } await sleep(250); } return false; };
-  let h = startHosted(path.join(T, 'h1')); let logs = ''; h.stdout.on('data', (d) => { logs += d; }); h.stderr.on('data', (d) => { logs += d; });
+  let h = startHosted(path.join(T, 'h1')); let logs = ''; const up = () => { h.said = () => logs; return serverReady(h, base + '/healthz'); }; h.stdout.on('data', (d) => { logs += d; }); h.stderr.on('data', (d) => { logs += d; });
   const req = (p, { method = 'GET', body, cookie } = {}) => fetch(base + p, { method, headers: { ...FWD, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let runnerHome = null;
   try {
-    assert.ok(await up(), logs);
+    await up();
     const hz = await (await fetch(base + '/healthz')).json(); assert.ok(hz.ok && hz.hosted, 'health check needs no sign-in');
     assert.equal((await req('/api/state')).status, 401, 'nothing else without pairing');
     assert.equal((await req('/api/pair', { method: 'POST', body: { code: 'CX-wrong-code-0000000000' } })).status, 400);
@@ -139,7 +139,7 @@ function fakeAzure() {
     { const lastChangeAt = Date.now(); const t0 = Date.now(); let ok2 = false; while (Date.now() - t0 < 20000) { const hz = await (await fetch(base + '/healthz')).json(); if (hz.save && hz.save.at && Date.parse(hz.save.at) > lastChangeAt + 900) { ok2 = true; break; } await sleep(300); } assert.ok(ok2, 'the hosted Cortex saved to Cosmos DB within 20 s'); }
     h.kill('SIGTERM'); await new Promise((r) => h.on('exit', r));
     h = startHosted(path.join(T, 'h2')); logs = ''; h.stdout.on('data', (d) => { logs += d; }); h.stderr.on('data', (d) => { logs += d; });
-    assert.ok(await up(), logs);
+    await up();
     const st3 = await (await req('/api/state', { cookie: owner })).json();
     assert.ok(st3.tasks && st3.tasks.some((x) => x.title === 'Saved in Cosmos') && st3.notes.some((n) => n.title === 'Years of notes'), 'tasks and notes survive a restart (fresh local disk): ' + JSON.stringify(st3).slice(0, 300));
     assert.equal((await req('/api/devices/code', { method: 'POST', body: { kind: 'phone' }, cookie: owner })).status, 201, 'the owner\'s phone is still paired after the restart');

@@ -3,17 +3,17 @@
 // the Team page's request (/api/projectfiles/restore), against a real server process.
 // base_revision is required: without it the restore is refused, and with it, refused when someone saved a newer version.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 
 (async () => {
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'rguard-')); const V = path.join(T, 'v'); new Store(V).create('project', { title: 'Shop' });
-  const port = 46900 + Math.floor(Math.random() * 90); const base = `http://127.0.0.1:${port}`;
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', V, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort(); const base = `http://127.0.0.1:${port}`;
+  const srv = spawnServer(['serve', '--vault', V, '--port', String(port)]);
   try {
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 250)); }
+    await serverReady(srv, base + '/healthz');
     const H = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }; let id = 1;
     const rpc = async (method, params, sid) => { const r = await fetch(base + '/mcp', { method: 'POST', headers: { ...H, ...(sid ? { 'mcp-session-id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: id++, method, params }) }); const t = await r.text(); const m = t.match(/data: (.*)/); return { sid: r.headers.get('mcp-session-id'), j: JSON.parse(m ? m[1] : t) }; };
     const sid = (await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } })).sid;

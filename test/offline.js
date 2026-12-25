@@ -3,8 +3,8 @@
 // task edits are queued; they're sent when the connection returns; an edit to something changed elsewhere meanwhile
 // is refused and reported (never silently overwritten); settings and keys are never cached.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,10 +14,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'off-')); const v = path.join(T, 'v'); const st = new Store(v);
   st.create('project', { title: 'Shop' });
   const a = st.create('task', { title: 'Write the FAQ', project: 'shop' }); const b = st.create('task', { title: 'Fix checkout', project: 'shop' });
-  const port = 47100 + Math.floor(Math.random() * 800);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)]);
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     // server side of the conflict rule
     const cur = await (await fetch(base + '/api/item?id=' + encodeURIComponent(b.id))).json();

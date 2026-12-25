@@ -4,6 +4,7 @@
 // server processes (stopped at fixed points with CORTEX_FAULT), a real paired runner process and a fake agent that
 // writes one line per start, so starts are counted. No AI is used.
 const assert = require('assert'); const fs = require('fs'); const os = require('os'); const path = require('path');
+const { freePort, spawnServer } = require('./helpers/server');
 const { spawn } = require('child_process');
 const jobs = require('../src/jobs');
 const sessions = require('../src/sessions');
@@ -34,13 +35,13 @@ try{console.log(JSON.stringify({type:'result',subtype:bad?'error_during_executio
 
   const vault = path.join(T, 'vault'); const work = path.join(T, 'work'); fs.mkdirSync(work); fs.mkdirSync(path.join(vault, '.cortex'), { recursive: true });
   fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ agents: { enabled: true, folders: [work] }, updates: { auto: false } }));
-  const port = 47700 + Math.floor(Math.random() * 200); const base = `http://127.0.0.1:${port}`;
+  const port = freePort(); const base = `http://127.0.0.1:${port}`;
   let srv = null;
   const serve = async (fault) => {
     const env = { ...process.env, CORTEX_CLAUDE_BIN: fakeBin, CORTEX_REOFFER_MS: '1500' }; delete env.CORTEX_FAULT; if (fault) env.CORTEX_FAULT = fault;
-    srv = spawn(process.execPath, [BIN, 'serve', '--vault', vault, '--port', String(port)], { stdio: 'ignore', env }); procs.add(srv);
+    srv = spawnServer(['serve', '--vault', vault, '--port', String(port)], { env }); procs.add(srv);
     const me = srv; me.exited = new Promise((r) => me.once('exit', (code) => { me.code = code; r(code); }));
-    await until('the server', async () => { if (me.code !== undefined) { if (!fault) throw new Error('the server stopped by itself, exit ' + me.code); return true; } try { return (await fetch(base + '/api/state')).ok; } catch { return false; } });
+    await until('the server', async () => { if (me.code !== undefined) { if (!fault) throw new Error(`the server stopped by itself, exit ${me.code}. It printed:\n${me.said()}`); return true; } try { return (await fetch(base + '/api/state')).ok; } catch { return false; } });
     return me;
   };
   const stop = async () => { if (srv && srv.code === undefined) { srv.kill(); await srv.exited; } };

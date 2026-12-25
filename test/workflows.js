@@ -1,8 +1,8 @@
 'use strict';
 // Visual workflow builder (#34): validation, templates, free test runs, real runs, approvals, limits, triggers, page.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const wf = require('../src/workflows');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -86,11 +86,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const work = path.join(T, 'work'); fs.mkdirSync(work);
   const v2 = path.join(T, 'v2'); const st2 = new Store(v2); st2.create('project', { title: 'Shop' });
   fs.mkdirSync(path.join(v2, '.cortex'), { recursive: true }); fs.writeFileSync(path.join(v2, '.cortex', 'settings.json'), JSON.stringify({ agents: { enabled: true, folders: [work] } }));
-  const port = 43000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v2, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v2, '--port', String(port)], { env: { ...process.env, CORTEX_CLAUDE_BIN: fakeBin } });
   const base = `http://127.0.0.1:${port}`;
   const post = async (b) => { const r = await fetch(base + '/api/workflows', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, j: await r.json() }; };
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     const g = await (await fetch(base + '/api/workflows')).json(); assert.ok(g.templates.length >= 4 && g.types.agent && g.tools.includes('memory_search'));
     assert.equal((await post({ workflow: { name: '', nodes: [] } })).status, 400);

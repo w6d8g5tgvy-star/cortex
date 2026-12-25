@@ -2,6 +2,7 @@
 // Tests: phone pairing/auth, live sessions, phone→agent messages, Claude Code hooks, screen capture,
 // and self-update with automatic rollback. Run with a display for the screen test (e.g. xvfb-run).
 const assert = require('assert');
+const { freePort, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -12,7 +13,7 @@ const ROOT = path.join(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cortex.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-live-'));
 const vault = path.join(tmp, 'vault');
-const port = 19000 + Math.floor(Math.random() * 1000);
+const port = freePort();
 let passed = 0;
 const ok = (n) => { passed++; console.log('  ✓', n); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,7 +21,7 @@ const lanIp = Object.values(os.networkInterfaces()).flat().find((a) => a && a.fa
 
 function startCortex(cli, extraEnv = {}) {
   const p = spawn(process.execPath, [cli, 'start', '--vault', vault, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...extraEnv } });
-  p.out = '';
+  p.out = ''; p.said = () => p.out;
   p.stdout.on('data', (d) => (p.out += d));
   p.stderr.on('data', (d) => (p.out += d));
   return p;
@@ -52,7 +53,7 @@ function mcpStdio() {
   fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ remote: { enabled: true, token: 'test-token-123' }, screen: { enabled: true } }));
   const base = `http://127.0.0.1:${port}`;
   let srv = startCortex(CLI);
-  await waitUp(base);
+  await serverReady(srv, base + '/api/state');
 
   console.log('phone access');
   assert.ok(/Phone/.test(srv.out), 'banner shows phone url');
@@ -201,7 +202,7 @@ function mcpStdio() {
   fs.writeFileSync(path.join(vault, '.cortex', 'settings.json'), JSON.stringify({ updates: { auto: false, source }, remote: { enabled: false, token: 'x' } }));
   const appCli = path.join(app, 'bin', 'cortex.js');
   srv = startCortex(appCli);
-  await waitUp(base);
+  await serverReady(srv, base + '/api/state');
   const chk = await (await fetch(base + '/api/update/check', { method: 'POST' })).json();
   assert.equal(chk.info.available, true);
   assert.equal(chk.info.latest, '9.0.0');

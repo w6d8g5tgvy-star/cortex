@@ -11,6 +11,7 @@
 // that together pass about 12 MiB stop that project's sync, small files in the same or a later request included, until
 // that computer is updated. The main cannot split the request and its cap stays; it answers with the reason (last test).
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const crypto = require('crypto'); const http = require('http');
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const pf = require('../src/projectfiles'); const sync = require('../src/projectfiles-sync');
@@ -63,10 +64,10 @@ const MiB = 1024 * 1024; const CAP = 16 * MiB; const rnd = (n) => crypto.randomB
     r = await round(R); assert.equal(r.sent.length + r.received.length + r.conflicts.length, 0);
     ok('two edits of a 9 MiB file: both versions are kept on both computers');
     // the same requests a 2.7.1 computer sends, against a real updated main Cortex
-    const main = path.join(T, 'newmain'); new Store(main).create('project', { title: 'Shop' }); const port = 49000 + Math.floor(Math.random() * 900); const base = `http://127.0.0.1:${port}`;
-    const proc = require('child_process').spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', main, '--port', String(port)], { stdio: 'ignore' });
+    const main = path.join(T, 'newmain'); new Store(main).create('project', { title: 'Shop' }); const port = freePort(); const base = `http://127.0.0.1:${port}`;
+    const proc = spawnServer(['serve', '--vault', main, '--port', String(port)]);
     try {
-      for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await new Promise((d) => setTimeout(d, 250)); }
+      await serverReady(proc, base + '/api/state');
       process.env.CORTEX_RUNNER_HOME = path.join(T, 'home'); const code = (await (await fetch(base + '/api/devices/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"kind":"computer"}' })).json()).code;
       const conf = await require('../src/runner-client').pair({ hub: base, code, name: 'Old', folders: [T] });
       const send = async (items, key = conf.token) => { const x = await fetch(base + '/api/runner/projectfiles/apply', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key }, body: JSON.stringify({ project: 'shop', opts: {}, entries: items }) }); return { s: x.status, b: await x.json() }; };

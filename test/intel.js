@@ -2,10 +2,10 @@
 // Cortex 2.2 intelligence foundation: failure database, improvements (test → apply → rollback), model routing,
 // performance profiles, quality checks, notifications, command center. No AI calls.
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const I = require('../src/intel');
 const notify = require('../src/notify');
@@ -132,11 +132,11 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-intel-'));
   const fake = path.join(T, 'slow-claude'); fs.writeFileSync(fake, '#!/usr/bin/env node\nprocess.stdin.resume();setTimeout(()=>{},60000);\n', { mode: 0o755 });
   fs.mkdirSync(path.join(sv, '.cortex'), { recursive: true });
   fs.writeFileSync(path.join(sv, '.cortex', 'settings.json'), JSON.stringify({ agents: { enabled: true, folders: [work] } }));
-  const port = 43000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', sv, '--port', String(port)], { stdio: 'ignore', env: { ...process.env, CORTEX_CLAUDE_BIN: fake } });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', sv, '--port', String(port)], { env: { ...process.env, CORTEX_CLAUDE_BIN: fake } });
   const base = `http://127.0.0.1:${port}`;
   const post = async (p, body) => (await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     const c1 = await post('/api/command', { text: 'start a project called Website' });
     assert.ok(c1.done && c1.go === '#/projects/website');

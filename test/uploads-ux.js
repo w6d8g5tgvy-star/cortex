@@ -1,8 +1,8 @@
 'use strict';
 // Drag-and-drop uploads (#31), UX metrics (#42), onboarding flag (#40), sandbox API (#12).
 const assert = require('assert');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { spawn } = require('child_process');
 const { Store } = require('../src/store');
 const up = require('../src/uploads');
 let passed = 0; const ok = (n) => { passed++; console.log('  ✓', n); };
@@ -31,10 +31,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const proj = path.join(T, 'proj'); fs.mkdirSync(proj); fs.writeFileSync(path.join(proj, 'a.js'), '1');
   st.update('projects/shop', { folder: proj });
-  const port = 40000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', v, '--port', String(port)], { stdio: 'ignore' });
+  const port = freePort();
+  const srv = spawnServer(['serve', '--vault', v, '--port', String(port)]);
   const base = `http://127.0.0.1:${port}`; const post = async (pp, b, h) => { const x = await fetch(base + pp, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(h || {}) }, body: typeof b === 'string' || Buffer.isBuffer(b) ? b : JSON.stringify(b) }); return { status: x.status, j: await x.json() }; };
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* starting */ } await sleep(250); }
+  await serverReady(srv, base + '/api/state');
   try {
     const u1 = await post('/api/upload', 'hello from the phone', { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent('hello.txt'), 'X-Project': 'shop' });
     assert.equal(u1.status, 201);

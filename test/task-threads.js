@@ -2,6 +2,7 @@
 // Conversations per task (Agents page): who gets a message, isolation, repeated sends, reassignment, stale sessions.
 // Real store, command queue, MCP tools and HTTP routes on a temp vault. No agent is ever started.
 const assert = require('assert'); const fs = require('fs'); const os = require('os'); const path = require('path'); const { spawn } = require('child_process');
+const { freePort, spawnServer, serverReady } = require('./helpers/server');
 const { Store } = require('../src/store'); const agents = require('../src/agents'); const sessions = require('../src/sessions'); const T = require('../src/task-threads');
 let passed = 0; const ok = (t) => { passed++; console.log('  ✓ ' + t); };
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-threads-')); const V = path.join(root, 'v');
@@ -109,9 +110,9 @@ const find = (sid) => { const all = fs.readdirSync(path.join(V, '.cortex'), { re
     ok('a new task never shows a deleted task\'s conversation; a damaged file is reported and left alone; limits hold');
 
     // ---------- through the running server: HTTP and MCP ----------
-    const port = 47700 + Math.floor(Math.random() * 90); const base = `http://127.0.0.1:${port}`;
-    srv = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cortex.js'), 'serve', '--vault', V, '--port', String(port)], { stdio: 'ignore' });
-    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await wait(200); }
+    const port = freePort(); const base = `http://127.0.0.1:${port}`;
+    srv = spawnServer(['serve', '--vault', V, '--port', String(port)]);
+    await serverReady(srv, base + '/healthz');
     const http = async (p, body) => { const q = await fetch(base + p, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: q.status, j: await q.json() }; };
     let sid; const rpc = async (method, params, nid = 1) => { const q = await fetch(base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(sid ? { 'Mcp-Session-Id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: nid, method, params }) }); sid = q.headers.get('mcp-session-id') || sid; const x = await q.text(); const m = x.match(/\{.*\}/s); return m ? JSON.parse(m[0]) : null; };
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'tester', version: '1' } });
