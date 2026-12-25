@@ -18,6 +18,8 @@ Not released.
   replace a change you have not seen.
 - **Easier to read and tap:** stronger text colours in the light and dark theme, and a phone menu (More) that lists every
   section.
+- **No more blank pages on a slow computer:** Agents, Chat, Workflows, Morning and Team could stay empty after opening or
+  reloading when their data arrived before the page's own script.
 - **Side menu:** scrolls up and down, so every section can be reached in a short window. 2.7.1 as released cannot do this.
 - **Small fixes:** Agents and Chat link to each other, the title in the top bar is no longer cut off, and the connector says clearly that it has no sign-in page.
 

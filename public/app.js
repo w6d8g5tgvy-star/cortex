@@ -2381,6 +2381,8 @@ setInterval(() => { if (S.route[0] === 'home') { const f = $('.feed'); if (f && 
 // ---------- boot ----------
 (async function boot() {
   parseRoute();
+  // The scripts after this one draw many of the pages. On a slow computer the data can arrive first: wait for them, or the page stays empty.
+  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   await refresh();
   if (!S.local && !location.hash.replace(/^#\/?/, '')) { history.replaceState(null, '', location.pathname + location.search + '#/live'); parseRoute(); }
   fetchLive().then(renderNav).catch(() => {});
