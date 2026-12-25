@@ -1,7 +1,6 @@
 # Cortex 2.8: release notes and go/no-go
 
-Status on Dec 24, 2026: finished on the `exec-2.8` branch and tested on one Windows PC. The Linux tests have not passed yet.
-Not released.
+Status on Dec 24, 2026: released. Tested on one Windows PC and on GitHub's Linux computers.
 
 ## What is new since 2.7.1
 
@@ -28,6 +27,7 @@ Not released.
 | Check | Result |
 | --- | --- |
 | Full strict suite, Windows | 81 of 81 test files |
+| Full suite, Linux | passed on Node 18 and 22; the browser tests run on Node 22 only |
 | Update 2.7.1 to 2.8 on a copy of the real app and data | passed |
 | 2.8 that does not start goes back to 2.7.1 by itself | passed |
 | Going back to 2.7.1 by hand after using 2.8, then updating again | passed; nothing lost |
@@ -38,7 +38,6 @@ Not released.
 
 | Open item | Why | Risk if released without it |
 | --- | --- | --- |
-| Linux | GitHub runs these tests on the pushed branch (Node 18 and 22); no result yet | Linux users could hit a bug first |
 | Two physical computers | only one is available here | sync was tested between two copies on one PC only |
 | Restore from a backup kept off this PC | needs a second place chosen by the user | a lost PC is not proven recoverable |
 | A real agent working under the new grant rules | the Claude command on this PC is signed out, and it uses allowance | a real job could still stop on something untested |
